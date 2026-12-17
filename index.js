@@ -30,7 +30,7 @@
     }
 
     // 换构建就清一次旧设置（本次是全新安装，之前的脏数据一律丢掉）
-    const BUILD_TAG = '0.9.27-fresh';
+    const BUILD_TAG = '0.9.35';
     try {
         if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
             localStorage.removeItem(LS_KEY);
@@ -621,9 +621,11 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     function syncSettingsUi() {
         const block = document.getElementById('mufy-settings-block');
         if (!block) return;
+        const isOff = localStorage.getItem('mufy_off') === '1';
         block.querySelectorAll('[data-mufy-flag]').forEach(cb => {
             const flag = cb.dataset.mufyFlag;
-            cb.checked = flag === 'uiPack' ? uiPackOn() : !!state[flag];
+            // 出厂停用态：两个勾必须显示成空的，不然看着像还开着
+            cb.checked = isOff ? false : (flag === 'uiPack' ? uiPackOn() : !!state[flag]);
         });
     }
 
@@ -642,17 +644,31 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         'mufy-temp', 'mufy-msg-actions', 'mufy-chat-css',
     ];
 
-    async function factoryReset() {
-        const ok = window.confirm('恢复出厂设置：会卸掉 willbedark 工作台注入的全部样式与脚本，并清掉它存在浏览器里的设置、缓存（含 Cache Storage / Service Worker）。酒馆会回到默认外观；角色卡、聊天记录、世界书不会动。继续？');
+    // 出厂状态下把皮肤自己的样式表摘掉：只要 style.css 还在，酒馆原生控件
+    // （尤其是顶栏背景按钮 / 背景抽屉）就可能被残留规则干扰。
+    function disableOwnStyles() {
+        document.querySelectorAll('link[rel="stylesheet"]').forEach((l) => {
+            const h = l.getAttribute('href') || '';
+            if (h.indexOf('mufy-workbench') !== -1 || h.indexOf('willbedark') !== -1) l.remove();
+        });
+    }
+
+    // 立刻把皮肤注入的节点与 body 上的类摘干净，界面当场回到酒馆原版
+    function stripOwnDom() {
+        ['mufy-bnav', 'mufy-rail', 'mufy-profile', 'mufy-side-toggle', 'mufy-mtop', 'mufy-mobile-bar',
+            'mf-create-preview', 'mf-theater-block', 'mf-theater-wrap', 'mf-home-bg-btn', 'mufy-settings-block']
+            .forEach((id) => document.getElementById(id)?.remove());
+        document.querySelectorAll('.mf-fab, .mfy-ball, .mfy-btn-bar, .mfy-btns, .mf-cp-dock').forEach((n) => n.remove());
+        try { MF_BODY_CLASSES.forEach((c) => document.body.classList.remove(c)); } catch { /* 忽略 */ }
+    }
+    // 恢复出厂设置：只做「打标记 + 立刻重载」两件事，全部同步执行，绝不 await，
+    // 因此不可能卡死。下次加载时上面 OFF_KEY 分支会直接跳过所有 UI 注入，界面即酒馆原版。
+    function factoryReset() {
+        const ok = window.confirm('恢复出厂设置：willbedark 工作台会立即停用，界面回到酒馆原版（角色卡、聊天记录、世界书都不会动）。之后想再用，到「扩展程序」里重新勾选即可。继续？');
         if (!ok) return;
+        try { stripOwnDom(); } catch { /* 忽略 */ }
+        try { disableOwnStyles(); } catch { /* 忽略 */ }
         try {
-            // 1) 撤掉自己加的 class
-            document.body.classList.remove(...MF_BODY_CLASSES);
-            document.documentElement.classList.remove(...MF_BODY_CLASSES);
-            // 2) 拆掉自己插的节点（浮钮、底部导航、面板、消息页、预览、小剧场块、设置块…）
-            document.querySelectorAll('[id^="mufy-"], [id^="mf-"], .mfy-ball, .mfy-btn-bar, .mfy-btns')
-                .forEach((n) => n.remove());
-            // 3) 清掉浏览器里属于本扩展的键
             const kill = [];
             for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);
@@ -660,30 +676,20 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             }
             kill.forEach(k => localStorage.removeItem(k));
             try { sessionStorage.clear(); } catch { /* 忽略 */ }
-            // 4) Cache Storage + Service Worker
-            if (window.caches && caches.keys) {
-                const keys = await caches.keys();
-                await Promise.all(keys.map(k => caches.delete(k)));
-            }
-            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-                const regs = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(regs.map(r => r.unregister()));
-            }
-            // 5) 写一份「全关」的设置，保证重载后就是原生酒馆
+            // 全关配置 + 停用标记
             localStorage.setItem(LS_KEY, JSON.stringify({
                 skin: false, layout: false, side: false, msgActions: false, tempBubble: false,
                 applyToChat: false, scopeCss: false, autoOpen: false, open: false,
                 mode: 'chat', theme: 'dark', userCss: '', scope: {},
             }));
-            // 6) 绕开缓存重载
-            const url = new URL(location.href);
-            url.searchParams.set('_mfreset', String(Date.now()));
-            location.replace(url.toString());
-        } catch (err) {
-            alert(`恢复出厂设置失败：${err && err.message ? err.message : err}`);
-        }
+            localStorage.setItem('mufy_off', '1');
+            // 构建标记一起写掉，否则下次加载的构建守卫会把刚才这份「全关」状态删掉
+            localStorage.setItem('mufy_wb_build', BUILD_TAG);
+        } catch { /* 存储不可用时也照样重载 */ }
+        const url = new URL(location.href);
+        url.searchParams.set('_mfreset', String(Date.now()));
+        window.location.replace(url.toString());
     }
-
     function buildSettings() {
         if (document.getElementById('mufy-settings-block')) return;
         const host = document.getElementById('extensions_settings2')
@@ -717,7 +723,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
       <span>恢复出厂设置</span>
     </div>
   </div>
-  <small>「恢复出厂设置」会卸掉工作台注入的全部样式与脚本、清掉它存在浏览器里的设置和缓存（含 Cache Storage / Service Worker），酒馆回到默认外观。角色卡、聊天记录、世界书都不动。</small>
+  <small>「恢复出厂设置」= 一键停用工作台：清掉它存在浏览器里的全部设置，刷新后界面回到酒馆原版（角色卡、聊天记录、世界书都不动）。想再用，回来随随便勾一个开关并刷新即可。</small>
   <small>面板右下角有紫色 M 浮钮。在角色卡编辑框里写 HTML / &lt;style&gt;，预览会立刻跟着变，不用保存。</small>
   <small id="mufy-diag" style="opacity:.65;display:block;margin-top:6px;"></small>
 </div>`;
@@ -741,6 +747,16 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         block.addEventListener('change', (e) => {
             const cb = e.target.closest('[data-mufy-flag]');
             if (!cb) return;
+            // 出厂停用状态：只要动手勾一下，就解除停用并重载，让整套 UI 重新挂载
+            if (localStorage.getItem('mufy_off') === '1') {
+                if (!cb.checked) { cb.checked = false; return; }   // 已经关着了，取消勾选不做事
+                localStorage.removeItem('mufy_off');
+                UI_PACK_FLAGS.forEach(f => { state[f] = true; });
+                state.skin = true;
+                save();
+                window.location.reload();
+                return;
+            }
             const flag = cb.dataset.mufyFlag;
             if (flag === 'uiPack') {
                 // 一个总开关：版式 / 消息小球 / 临时气泡 / 卡片 CSS 一起开关
@@ -1007,6 +1023,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     function openDrawerById(id, force) {
+        if (id === 'WI-SP-button') wiUserTouched = true;
         const d = stDrawers().find(x => x.id === id);
         if (!d) return;
         const content = d.querySelector('.drawer-content');
@@ -2402,25 +2419,19 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
 
     // 网格卡片封面：列表里用的是 96×144 缩略图，铺满整张卡片就糊成一坨，
     // 这里换回角色原图（/characters/<文件名> 直接服务原图，不缩）
+    // 角色头像：酒馆自带的缩略图在这台机器上生成失败，接口只会回一张问号占位图，
+    // 卡片看起来就是「导入成功了但人是空的」。所以列表里一律直接用角色原图。
     function ensureGridAvatars() {
-        if (!document.body.classList.contains('charListGrid')) return;
         const block = document.getElementById('rm_print_characters_block');
         if (!block) return;
-        block.querySelectorAll('.character_select .avatar img, .group_select .avatar img').forEach((img) => {
-            if (img.dataset.mfHd === '1') return;
+        block.querySelectorAll('.character_select img, .group_select img').forEach((img) => {
             const src = img.getAttribute('src') || '';
-            if (!src) return;
-            if (src.indexOf('/thumbnail') === -1) {
-                img.dataset.mfHd = '1';
-                return;
-            }
+            if (!src || src.indexOf('/thumbnail') === -1) return;
             const m = /[?&]file=([^&]+)/.exec(src);
             if (!m) return;
-            img.dataset.mfHd = '1';
             img.setAttribute('src', '/characters/' + m[1]);
         });
     }
-
     // 角色列表工具条：A-Z 排序 + 搜索挪到下一排贴右墙，上面那排四个按钮居中
     function ensureCharBarLayout() {
         const bar = document.getElementById('rm_button_bar');
@@ -2902,6 +2913,37 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }
 
+    /* ---------- 进站收起世界书抽屉 ----------
+       酒馆（RossAscends-mods.js 的 OpenNavPanels）会按上次「锁定打开」的状态，
+       刷新后自己把世界书抽屉再摊开一次，看着就像世界书一直开着。
+       这里每次进站主动收回去；用户自己点了世界书，就不再插手。 */
+    let wiUserTouched = false;
+    function bindWiTouchGuard() {
+        if (document.body.dataset.mfWiGuard) return;
+        document.body.dataset.mfWiGuard = '1';
+        document.addEventListener('click', (e) => {
+            // 只认真人点击。酒馆自己会用 $('#WIDrawerIcon').trigger('click') 把世界书重新摊开，
+            // 那种合成点击 isTrusted=false，不能算成“用户要开世界书”。
+            if (!e.isTrusted) return;
+            const t = e.target;
+            if (t && t.closest && t.closest('#WI-SP-button, #WIDrawerIcon, [data-ct="wi"], [data-mf-wi]')) {
+                wiUserTouched = true;
+            }
+        }, true);
+    }
+    function closeWorldInfoOnBoot() {
+        if (wiUserTouched) return;
+        const holder = document.getElementById('WI-SP-button');
+        if (!holder) return;
+        const content = holder.querySelector('.drawer-content');
+        if (!content) return;
+        if (content.classList.contains('pinnedOpen')) content.classList.remove('pinnedOpen');
+        const icon = holder.querySelector('#WIDrawerIcon');
+        if (icon) icon.classList.remove('drawerPinnedOpen');
+        if (!content.classList.contains('openDrawer')) return;
+        try { setDrawerOpen(holder, false); } catch { /* 忽略 */ }
+    }
+
     function boot() {
         // 万一上次被打断停在遮罩态，进页先解除，绝不让角色面板整块消失
         document.body.classList.remove('mf-creating');
@@ -2927,6 +2969,15 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         syncChatCss();
         setTimeout(ensureHomeMore, 400);
         setTimeout(ensureHomeBackgroundBtn, 500);
+        // 世界书抽屉：酒馆会按「锁定打开」的旧状态自动摊开，进站后盯着收回
+        bindWiTouchGuard();
+        closeWorldInfoOnBoot();
+        let wiTries = 0;
+        const wiTimer = setInterval(() => {
+            wiTries++;
+            closeWorldInfoOnBoot();
+            if (wiUserTouched || wiTries > 30) clearInterval(wiTimer);
+        }, 500);
         // 版式模式下：资料栏随角色/会话变化刷新，图标栏高亮跟着抽屉状态
         setInterval(() => {
             if (!state.layout) return;
@@ -2998,6 +3049,28 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (document.querySelectorAll('#chat .mes').length !== document.querySelectorAll('#chat .mfy-ball').length) addBalls();
         }, 2000);
         console.log('[willbedark 工作台] 已加载');
+    }
+
+    // 恢复出厂设置后，扩展只保留设置面板（好让你能再开回来），其余一律不跑
+    const OFF_KEY = 'mufy_off';
+    if (localStorage.getItem(OFF_KEY) === '1') {
+        // 皮肤样式表在酒馆是独立加载的，只要它还在，原生控件就可能被残留规则影响
+        try { disableOwnStyles(); } catch { /* 忽略 */ }
+        let t2 = 0;
+        const w2 = setInterval(() => {
+            t2++;
+            if (document.getElementById('extensions_settings2') || document.getElementById('extensions_settings') || t2 > 200) {
+                clearInterval(w2);
+                try { buildSettings(); } catch (e) { console.warn('[willbedark 工作台] 设置面板挂载失败', e); }
+                // 停用态下预览面板本来就不存在，把这个按钮摘掉免得点了没反应
+                try {
+                    const blk = document.getElementById('mufy-settings-block');
+                    blk?.querySelector('[data-mufy-act="open"]')?.remove();
+                } catch { /* 忽略 */ }
+                console.log('[willbedark 工作台] 已按出厂设置停用，仅保留设置面板');
+            }
+        }, 150);
+        return;
     }
 
     let tries = 0;
