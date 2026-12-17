@@ -2101,6 +2101,39 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }, true);
     }
 
+    // 主页面顶部：只留酒馆图标 + 名字 + 版本，放大置顶，下面压一条横线（去掉版本后面的 git 短码）
+    function ensureWelcomeHead() {
+        const panel = document.querySelector('.welcomePanel');
+        if (!panel) return;
+        const oldHead = panel.querySelector('.welcomeHeaderTitle');
+        const verEl = oldHead && oldHead.querySelector('.welcomeHeaderVersionDisplay');
+        const ver = verEl
+            ? verEl.textContent.trim().replace(/\s*\(\s*[0-9a-f]{5,}\s*\)\s*$/i, '').trim()
+            : '';
+        let head = document.getElementById('mf-welcome-head');
+        if (!head || !head.isConnected) {
+            head = document.createElement('div');
+            head.id = 'mf-welcome-head';
+            head.className = 'mf-welcome-head';
+            head.innerHTML = '<img class="mf-wh-logo" src="img/logo.png" alt="SillyTavern">'
+                + '<div class="mf-wh-text"><div class="mf-wh-name">SillyTavern</div>'
+                + '<div class="mf-wh-ver"></div></div>';
+            panel.insertBefore(head, panel.firstChild);
+            const hr = document.createElement('div');
+            hr.className = 'mf-welcome-hr';
+            panel.insertBefore(hr, head.nextSibling);
+        }
+        const verBox = head.querySelector('.mf-wh-ver');
+        if (verBox && ver && verBox.textContent !== ver) verBox.textContent = ver;
+    }
+
+    // 创建角色页标记：这一页不需要顶部「列表按钮 + 快速热切换区」那一排
+    function syncCreatePageFlag() {
+        const blk = document.getElementById('rm_ch_create_block');
+        const on = !!blk && blk.isConnected && getComputedStyle(blk).display !== 'none';
+        document.body.classList.toggle('mf-at-create', on);
+    }
+
     // 高级定义弹窗：标题居中，右上角那个 X 挪到最左边，做成「‹ 返回」
     function ensureAdvBack() {
         const cross = document.getElementById('character_cross');
@@ -2157,6 +2190,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         ensureCreateRightCol();
         ensureAdvBack();
         paintWorldMarks();
+        ensureWelcomeHead();
+        syncCreatePageFlag();
 
         // 面具的「创建」按钮：去掉左边的问号图标，只留文字，并改名为「新建面具」
         const createBtn = document.getElementById('create_dummy_persona');

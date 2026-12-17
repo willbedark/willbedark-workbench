@@ -1893,3 +1893,145 @@ body.mufy-mobile #avatar_div #avatar_load_preview {
     white-space: nowrap;
 }
 
+/* ===== v0.9.8 ===== */
+
+/* 1. 创建角色页：顶部那排「列表按钮 + 收藏角色以将它们添加到快速热切换区」整排删掉
+      （这一页已经有返回按钮，回到角色列表不需要再来一个入口） */
+body.mf-at-create #CharListButtonAndHotSwaps {
+    display: none !important;
+}
+
+/* 2. 创建角色页头像居中（手机端纵向排：头像 → 图标行 → 命名/标签/注释） */
+body.mufy-mobile #avatar_div {
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+}
+body.mufy-mobile #mf-right-col.mf-col-icons {
+    width: 100% !important;
+    align-items: center !important;
+}
+body.mufy-mobile #mf-right-col.mf-col-icons .form_create_bottom_buttons_block {
+    justify-content: center !important;
+}
+
+/* 3. 主页面顶部：只显示酒馆图标 + 名字 + 版本，放大一点点，贴最上面，下面一条横线 */
+.welcomePanel .welcomeHeaderTitle {
+    display: none !important;
+}
+.mf-welcome-head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+    padding: 10px 0 12px;
+    width: 100%;
+}
+.mf-welcome-head .mf-wh-logo {
+    width: 46px;
+    height: 46px;
+    object-fit: contain;
+    flex: 0 0 46px;
+}
+.mf-welcome-head .mf-wh-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    min-width: 0;
+}
+.mf-welcome-head .mf-wh-name {
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: .4px;
+    color: #f2f2f7;
+}
+.mf-welcome-head .mf-wh-ver {
+    font-size: 12.5px;
+    font-weight: 400;
+    color: #9b9bad;
+    margin-top: 3px;
+}
+.mf-welcome-hr {
+    height: 1px;
+    width: 100%;
+    background: rgba(255, 255, 255, .12);
+    margin: 0 0 14px;
+}
+
+/* 4. 聊天正文：全都不加粗、字号小一号到两号、文字区更宽更贴右边 */
+body.mufy-skin #chat .mes_text,
+body.mufy-skin #chat .mes_text * {
+    font-weight: 400 !important;
+}
+body.mufy-skin #chat .mes_text {
+    font-size: 13px;
+    line-height: 1.68;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+body.mufy-skin #chat .mes_text p {
+    margin: 0 0 8px;
+}
+body.mufy-skin #chat .ch_name,
+body.mufy-skin #chat .ch_name .name_text {
+    font-weight: 400 !important;
+}
+body.mufy-skin #chat .ch_name .name_text {
+    font-size: 11.5px;
+}
+body.mufy-skin #chat .mes {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+body.mufy-mobile #chat {
+    padding: 8px 6px 6px !important;
+}
+body.mufy-mobile #chat .mes_text {
+    font-size: 13px !important;
+    line-height: 1.68 !important;
+}
+
+/* 5. 输入栏：左右图标缩小、输入框加长，去掉输入框下面露出的紫色描边 */
+body.mufy-mobile #send_form {
+    padding: 5px 5px calc(6px + env(safe-area-inset-bottom)) !important;
+    border-radius: 20px !important;
+    background: #14141b !important;
+    border: 1px solid rgba(255, 255, 255, .10) !important;
+    overflow: hidden !important;
+}
+body.mufy-mobile #send_form:focus-within {
+    border-color: rgba(255, 255, 255, .18) !important;
+    box-shadow: none !important;
+}
+body.mufy-mobile #leftSendForm > div,
+body.mufy-mobile #rightSendForm > div {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    margin: 0 1px !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+}
+body.mufy-mobile #send_but {
+    width: 30px !important;
+    height: 30px !important;
+    font-size: 13px !important;
+    background: transparent !important;
+}
+body.mufy-mobile #send_textarea {
+    margin: 0 4px !important;
+    padding: 8px 12px !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+body.mufy-skin #send_textarea:focus {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
