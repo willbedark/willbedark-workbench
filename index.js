@@ -114,7 +114,7 @@
     function readField(key) {
         const f = FIELDS.find(x => x.key === key);
         const el = f && firstEl(f.ids);
-        return el && typeof el.value === 'string' ? el.value : '';
+        return el && typeof el.value === 'string' ? normalizeDoc(el.value) : '';
     }
 
     function readName() {
@@ -137,8 +137,14 @@
             .replace(/\{\{original\}\}/gi, '');
     }
 
+    // 卡里常把代码包在 ```html 里，预览前必须统一走这一道：剥围栏 + 拆 html/head/body
+    function prep(text) {
+        return normalizeDoc(String(text == null ? '' : text));
+    }
+
     function richText(text) {
-        return /<\/?[a-z][\s\S]*>/i.test(text) ? text : esc(text).replace(/\r?\n/g, '<br>');
+        const t = prep(text);
+        return hasHtml(t) ? t : esc(t).replace(/\r?\n/g, '<br>');
     }
 
     function extractCss(text) {
@@ -150,12 +156,43 @@
         return out.join('\n').trim();
     }
 
+    // 卡里常把代码包在 ```html / ``` 里，预览必须先剥掉围栏，否则会当普通文字显示在屏幕上
+    function stripFences(text) {
+        return String(text == null ? '' : text)
+            .replace(/^[ \t]*```[a-zA-Z0-9_+-]*[ \t]*$/gm, '')
+            .replace(/^[ \t]*~~~[a-zA-Z0-9_+-]*[ \t]*$/gm, '')
+            .replace(/```[a-zA-Z0-9_+-]*/g, '')
+            .replace(/```/g, '')
+            .replace(/^[ \t]*~~~[ \t]*$/gm, '')
+            .trim();
+    }
+
+    // 整段 <!DOCTYPE html><html><head>…</head><body>…</body></html> 直接塞进预览会跑偏，
+    // 这里拆成 head 里的 style/link + body 内容，脚本留到最后统一执行
+    function normalizeDoc(text) {
+        const raw = stripFences(text);
+        if (!/<(html|head|body)\b/i.test(raw)) return raw;
+        try {
+            const d = new DOMParser().parseFromString(raw, 'text/html');
+            const head = [];
+            d.head.querySelectorAll('style').forEach(s => head.push(`<style>${s.textContent}</style>`));
+            d.head.querySelectorAll('link[rel="stylesheet"]').forEach(l => head.push(l.outerHTML));
+            const scripts = [...d.head.querySelectorAll('script'), ...d.body.querySelectorAll('script')];
+            const body = d.body.innerHTML.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+            return `${head.join('\n')}\n${body.replace(/<\/?(html|head|body)\b[^>]*>/gi, '')}\n${scripts.map(s => s.outerHTML).join('\n')}`;
+        } catch {
+            return raw;
+        }
+    }
+
     function pickedCss() {
         return FIELDS.map(f => extractCss(readField(f.key))).filter(Boolean).join('\n');
     }
 
     function hasHtml(text) {
-        return /<\/?[a-z][^>]*>/i.test(String(text || '').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ''));
+        const raw = String(text || '');
+        if (/<style\b|<script\b|<link\b|<svg\b|<iframe\b/i.test(raw)) return true;
+        return /<\/?[a-z][^>]*>/i.test(raw.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ''));
     }
 
     function avatarSrc() {
@@ -194,7 +231,8 @@
             }
         }
 
-        const descBlock = hasHtml(desc) ? `<div class="mfy-desc">${subst(desc, char, user)}</div>` : '';
+        const descRaw = prep(desc);
+        const descBlock = hasHtml(descRaw) ? `<div class="mfy-desc">${subst(descRaw, char, user)}</div>` : '';
         const list = rows.length ? rows.join('') : '<div class="mfy-empty">还没有开场白，先在上面写两句试试</div>';
 
         return `<div class="mfy-app">
@@ -209,12 +247,15 @@
     }
 
     function buildRaw(char, user) {
-        const desc = readField('description');
-        const first = readField('first');
-        if (!hasHtml(desc) && !hasHtml(first)) {
+        const desc = prep(readField('description'));
+        const first = prep(readField('first'));
+        const parts = [];
+        if (hasHtml(desc)) parts.push(subst(desc, char, user));
+        if (hasHtml(first)) parts.push(subst(first, char, user));
+        if (!parts.length) {
             return '<div class="mfy-empty" style="padding:24px">这个角色卡里还没有可渲染的 HTML。<br>在「角色描述」或「开场白」里写 &lt;div&gt;、&lt;style&gt; 之类的标签，这里会立刻渲染。</div>';
         }
-        return `<div class="mfy-raw">${hasHtml(desc) ? subst(desc, char, user) : ''}${hasHtml(first) ? subst(first, char, user) : ''}</div>`;
+        return `<div class="mfy-raw">${parts.join('\n')}</div>`;
     }
 
     const BASE_CSS = `
@@ -284,40 +325,69 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
 </style>
 </head><body data-mfy-theme="dark"><div id="mf-stage"></div></body></html>`;
 
+    // innerHTML 塞进去的 <script> 不会执行，必须重新造一个同名 script 节点顶上
+    function runScripts(root, doc) {
+        if (!root) return;
+        [...root.querySelectorAll('script')].forEach((old) => {
+            try {
+                const s = doc.createElement('script');
+                [...old.attributes].forEach(a => s.setAttribute(a.name, a.value));
+                s.textContent = old.textContent;
+                old.replaceWith(s);
+            } catch { /* 单条脚本坏了不影响别的 */ }
+        });
+    }
+
+    function paintFrame(frame, char, user, runJs) {
+        let doc = null;
+        try { doc = frame.contentDocument; } catch { /* 跨域保护 */ }
+        if (!doc) return false;
+        const stage = doc.getElementById('mf-stage');
+        const cardCss = doc.getElementById('mf-card-css');
+        if (!stage || !cardCss) return false;
+        doc.body.setAttribute('data-mfy-theme', state.theme);
+        doc.documentElement.setAttribute('data-mfy-mode', state.mode);
+        cardCss.textContent = [pickedCss(), state.userCss].filter(Boolean).join('\n');
+        const scroller = stage.querySelector('.mfy-chat');
+        const keep = scroller ? scroller.scrollTop : 0;
+        stage.innerHTML = state.mode === 'raw' ? buildRaw(char, user) : buildChat(char, user);
+        if (runJs !== false) runScripts(stage, doc);
+        const next = stage.querySelector('.mfy-chat');
+        if (next) next.scrollTop = keep;
+        return true;
+    }
+
+    // 角色创建/编辑页里，开场白下面那块内嵌预览（固定按 HTML 效果渲染，跟上面那个弹窗无关）
+    function renderInline() {
+        const box = document.getElementById('mf-inline-frame');
+        if (!box || !box.contentDocument) return;
+        const keepMode = state.mode;
+        state.mode = 'raw';
+        paintFrame(box, readName(), ctx()?.name1 || 'User', true);
+        state.mode = keepMode;
+        // 内容多高，预览框就多高，别让整张卡被 300px 切成一半
+        try {
+            const doc = box.contentDocument;
+            const stage = doc && doc.getElementById('mf-stage');
+            const h = stage ? Math.ceil(stage.getBoundingClientRect().height) : 0;
+            if (h) box.style.height = Math.max(240, Math.min(1200, h + 24)) + 'px';
+        } catch { /* 跨域保护 */ }
+    }
+
     function render() {
         const el = document.getElementById(PANEL_ID);
         if (!el) return;
         const frame = el.querySelector('.mf-frame');
-        let doc = null;
-        try { doc = frame.contentDocument; } catch { /* 跨域保护 */ }
-        if (!doc) return;
-
-        const stage = doc.getElementById('mf-stage');
-        const cardCss = doc.getElementById('mf-card-css');
-        if (!stage || !cardCss) return;
-        doc.body.setAttribute('data-mfy-theme', state.theme);
-        // 原始 HTML 模式下放开高度锁：卡片里写死 100vh / height:100% / overflow:hidden 时，
-        // 也会被撑开成自然高度，让面板可以整体滚动看到卡片下半部分
-        doc.documentElement.setAttribute('data-mfy-mode', state.mode);
-
         const char = readName();
         const user = ctx()?.name1 || 'User';
-
-        cardCss.textContent = [pickedCss(), state.userCss].filter(Boolean).join('\n');
-
-        const scroller = stage.querySelector('.mfy-chat');
-        const keep = scroller ? scroller.scrollTop : 0;
-
-        stage.innerHTML = state.mode === 'raw' ? buildRaw(char, user) : buildChat(char, user);
-
-        const next = stage.querySelector('.mfy-chat');
-        if (next) next.scrollTop = keep;
-
-        const status = el.querySelector('.mf-status');
-        if (status) {
-            const cssLen = cardCss.textContent.trim().length;
-            status.textContent = `${state.mode === 'raw' ? 'HTML' : '对话'} · CSS ${cssLen} 字符 · ${char}`;
+        if (paintFrame(frame, char, user, true)) {
+            const status = el.querySelector('.mf-status');
+            if (status) {
+                const cssLen = (frame.contentDocument?.getElementById('mf-card-css')?.textContent || '').trim().length;
+                status.textContent = `${state.mode === 'raw' ? 'HTML' : '对话'} · CSS ${cssLen} 字符 · ${char}`;
+            }
         }
+        renderInline();
     }
 
     function syncChatCss() {
@@ -571,10 +641,6 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
   <label class="checkbox_label">
     <input type="checkbox" data-mufy-flag="skin">
     <span>willbedark 皮肤（近黑底 + 紫色高亮）</span>
-  </label>
-  <label class="checkbox_label">
-    <input type="checkbox" data-mufy-flag="autoOpen">
-    <span>打开角色编辑时自动弹出实时预览</span>
   </label>
   <div class="flex-container" style="gap:6px;flex-wrap:wrap;margin:8px 0;">
     <div class="menu_button menu_button_icon" data-mufy-act="open" style="width:auto;">
@@ -1344,6 +1410,44 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }, true);
     }
 
+    // 当前停在哪个页面，就给底部导航哪一个高亮（不再只靠点击时手点）
+    const DRAWER_TAB = {
+        'rightNavHolder': 'create',
+        'WI-SP-button': 'create',
+        'backgrounds-button': 'home',
+        'extensions-settings-button': 'ext',
+        // API 连接配置从主页面进，底部导航就留在主页面，不跳到用户面具管理
+        'ai-config-button': 'home',
+        'advanced-formatting-button': 'ext',
+        'persona-management-button': 'me',
+        'user-settings-button': 'me',
+    };
+
+    function autoNavKey() {
+        // 「API 连接」抽屉挂在用户设定那套抽屉里，先按住这一条：从主页面进来的都算主页面
+        const lnp = document.getElementById('left-nav-panel');
+        if (lnp) {
+            const shown = !lnp.classList.contains('closedDrawer')
+                && lnp.getBoundingClientRect().width > 0
+                && getComputedStyle(lnp).display !== 'none';
+            if (shown) return 'home';
+        }
+        const open = document.querySelector('.drawer-content.openDrawer');
+        if (open) {
+            const d = open.closest('.drawer');
+            const id = d ? d.id : '';
+            if (id && DRAWER_TAB[id]) return DRAWER_TAB[id];
+            if (open.id === 'Backgrounds') return 'home';
+            if (open.id === 'left-nav-panel' || /^api/i.test(id)) return 'home';
+            if (d && d.closest('#top-settings-holder')) return 'home';
+        }
+        if (document.body.classList.contains('mufy-chats-open')) return 'chats';
+        if (document.querySelector('#chat .welcomePanel')) return 'home';
+        // 有聊天、没抽屉：就是聊天页
+        if (document.querySelector('#chat .mes')) return 'chats';
+        return 'home';
+    }
+
     function syncBnav() {
         const nav = document.getElementById(NAV_ID);
         if (!nav) return;
@@ -1359,6 +1463,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         document.body.classList.toggle('mufy-page', page || chatsOpen);
         syncModalState();
         if (page) ensureCharsTabs();
+        setNavActive(autoNavKey());
     }
 
     // 弹窗（新建面具、输入名字、确认框…）开着时，底部导航必须让位。
@@ -1461,16 +1566,12 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
   <div class="mf-css-wrap" hidden>
     <textarea class="mf-css" spellcheck="false" placeholder=".mfy-bubble { border-radius: 20px; }&#10;/* 这段 CSS 会实时套到预览和聊天界面 */"></textarea>
   </div>
-  <iframe class="mf-frame" sandbox="allow-same-origin" title="角色卡预览"></iframe>
+  <iframe class="mf-frame" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals" title="角色卡预览"></iframe>
 </div>
 <div class="mf-foot">
-  <label class="mf-chk"><input type="checkbox" data-flag="autoOpen"> 编辑时自动弹出</label>
   <label class="mf-chk"><input type="checkbox" data-flag="showExamples"> 示例对话</label>
   <label class="mf-chk"><input type="checkbox" data-flag="applyToChat"> 套到聊天界面</label>
   <label class="mf-chk"><input type="checkbox" data-flag="scopeCss"> 只作用于聊天区</label>
-  <label class="mf-chk"><input type="checkbox" data-flag="skin"> willbedark 皮肤</label>
-  <label class="mf-chk"><input type="checkbox" data-flag="layout"> willbedark 版式</label>
-  <label class="mf-chk"><input type="checkbox" data-flag="msgActions"> 消息按钮小球</label>
 </div>
 <div class="mf-resize" data-resize></div>`;
         document.body.appendChild(el);
@@ -1766,7 +1867,6 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const onEdit = (e) => {
             const t = e.target;
             if (!t || !t.id || !WATCH_IDS.has(t.id)) return;
-            if (state.autoOpen && editorOpen() && !state.open) openPanel();
             schedule();
         };
         document.addEventListener('input', onEdit, true);
@@ -1778,9 +1878,9 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (open === last) return;
             last = open;
             if (open) {
-                if (state.autoOpen) openPanel();
-                else schedule();
-            } else if (state.open && state.autoOpen && !userDragged) {
+                // 进角色列表/编辑页不再自动弹浮窗，只在页内做内嵌预览
+                schedule();
+            } else if (state.open && !userDragged) {
                 // 用户自己拖过面板就当他要用，不再自动收起
                 closePanel();
             }
@@ -2108,7 +2208,13 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const oldHead = panel.querySelector('.welcomeHeaderTitle');
         const verEl = oldHead && oldHead.querySelector('.welcomeHeaderVersionDisplay');
         const ver = verEl
-            ? verEl.textContent.trim().replace(/\s*\(\s*[0-9a-f]{5,}\s*\)\s*$/i, '').trim()
+            ? verEl.textContent.trim()
+                // 去掉行尾的提交短码，比如 (06bde939f)
+                .replace(/\s*\(\s*['"]?[0-9a-z._-]{4,}['"]?\s*\)\s*$/i, '')
+                // 再去掉 'release' / 'staging' 这类渠道标记
+                .replace(/\s*['"]?(release|staging|dev|beta|rc|testing)['"]?/gi, '')
+                .replace(/\s{2,}/g, ' ')
+                .trim()
             : '';
         let head = document.getElementById('mf-welcome-head');
         if (!head || !head.isConnected) {
@@ -2144,6 +2250,279 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             cross.innerHTML = '<span class="mf-adv-arrow fa-solid fa-chevron-left"></span><span>返回</span>';
             cross.setAttribute('title', '返回到创建角色');
         }
+    }
+
+    // 「背景」抽屉：酒馆自己没给返回键，在标题「背景」左边补一个
+    function ensureBgBack() {
+        const content = document.getElementById('Backgrounds');
+        if (!content || !content.isConnected) return;
+        const row = content.querySelector('.bg-header-row-1');
+        if (!row) return;
+        if (row.querySelector('.mf-bg-back')) return;
+        const btn = document.createElement('div');
+        btn.className = 'mf-bg-back';
+        btn.title = '返回主页面';
+        btn.innerHTML = '<i class="fa-solid fa-chevron-left"></i><span>返回</span>';
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const d = stDrawers().find(x => x.id === 'backgrounds-button');
+            if (d) setDrawerOpen(d, false);
+            syncBnav();
+        });
+        row.insertBefore(btn, row.firstChild);
+    }
+
+    // 角色列表工具条：四个按钮从「只有图标」改成「图标＋文字」
+    function ensureCharBarLabels() {
+        [
+            ['rm_button_create', '新建角色'],
+            ['character_import_button', '导入角色'],
+            ['external_import_button', 'url 导入角色'],
+            ['rm_button_group_chats', '创建群聊'],
+        ].forEach(([id, label]) => {
+            const el = document.getElementById(id);
+            if (!el || el.dataset.mfLabel === '1') return;
+            el.dataset.mfLabel = '1';
+            el.classList.add('mf-cbtn');
+            el.title = label;
+            const span = document.createElement('span');
+            span.className = 'mf-cbtn-txt';
+            span.textContent = label;
+            el.appendChild(span);
+        });
+    }
+
+    // 网格卡片封面：列表里用的是 96×144 缩略图，铺满整张卡片就糊成一坨，
+    // 这里换回角色原图（/characters/<文件名> 直接服务原图，不缩）
+    function ensureGridAvatars() {
+        if (!document.body.classList.contains('charListGrid')) return;
+        const block = document.getElementById('rm_print_characters_block');
+        if (!block) return;
+        block.querySelectorAll('.character_select .avatar img, .group_select .avatar img').forEach((img) => {
+            if (img.dataset.mfHd === '1') return;
+            const src = img.getAttribute('src') || '';
+            if (!src) return;
+            if (src.indexOf('/thumbnail') === -1) {
+                img.dataset.mfHd = '1';
+                return;
+            }
+            const m = /[?&]file=([^&]+)/.exec(src);
+            if (!m) return;
+            img.dataset.mfHd = '1';
+            img.setAttribute('src', '/characters/' + m[1]);
+        });
+    }
+
+    // 角色列表工具条：A-Z 排序 + 搜索挪到下一排贴右墙，上面那排四个按钮居中
+    function ensureCharBarLayout() {
+        const bar = document.getElementById('rm_button_bar');
+        if (!bar) return;
+        const sort = document.getElementById('character_sort_order');
+        const search = document.getElementById('rm_button_search');
+        const extras = document.getElementById('rm_buttons_container');
+
+        let row2 = document.getElementById('mf-charrow-2');
+        if (!row2 || !row2.isConnected) {
+            row2 = document.createElement('div');
+            row2.id = 'mf-charrow-2';
+            row2.className = 'mf-charrow-2';
+        }
+        if (row2.previousElementSibling !== bar) bar.insertAdjacentElement('afterend', row2);
+
+        if (extras && extras.parentElement !== row2) row2.appendChild(extras);
+        if (sort && sort.parentElement !== row2) row2.appendChild(sort);
+        if (search && search.parentElement !== row2) row2.appendChild(search);
+    }
+
+    // 角色创建/编辑页：开场白下面加一块内嵌实时预览
+    function ensureCreatePreview() {
+        const ta = document.getElementById('firstmessage_textarea') || document.getElementById('first_message_textarea');
+        const old = document.getElementById('mf-create-preview');
+        if (!ta) {
+            if (old && old.isConnected) old.remove();
+            return;
+        }
+        const host = ta.closest('#firstmessage_div') || ta.parentElement;
+        if (!host || !host.parentElement) return;
+
+        let box = old;
+        if (!box || !box.isConnected) {
+            box = document.createElement('div');
+            box.id = 'mf-create-preview';
+            box.className = 'mf-create-preview';
+            box.innerHTML = '<div class="mf-cp-head">'
+                + '<span class="mf-cp-title">实时预览</span>'
+                + '<span class="mf-cp-tip">角色描述 / 开场白里的 HTML、CSS 会整段在这里渲染</span>'
+                + '</div>'
+                + '<iframe id="mf-inline-frame" class="mf-inline-frame" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals" title="内嵌预览"></iframe>';
+            const frame = box.querySelector('iframe');
+            if (frame) {
+                frame.addEventListener('load', () => renderInline());
+                try { frame.srcdoc = BASE_HTML; } catch { /* 忽略 */ }
+            }
+        }
+        if (box.previousElementSibling !== host) host.parentElement.insertBefore(box, host.nextSibling);
+    }
+
+    // 「API 连接」抽屉：左上角补一个返回键，回主页面
+    function ensureApiBack() {
+        const panel = document.getElementById('left-nav-panel');
+        if (!panel || !panel.isConnected) return;
+        if (panel.querySelector('.mf-api-back')) return;
+        const btn = document.createElement('div');
+        btn.className = 'mf-drawer-back mf-api-back';
+        btn.title = '返回主页面';
+        btn.innerHTML = '<i class="fa-solid fa-chevron-left"></i><span>返回</span>';
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const open = document.querySelector('.drawer-content.openDrawer');
+            const d = open ? open.closest('.drawer') : stDrawers().find(x => x.id === 'ai-config-button');
+            if (d) setDrawerOpen(d, false);
+            setNavActive('home');
+            syncBnav();
+        });
+        panel.insertBefore(btn, panel.firstChild);
+    }
+
+    // 「扩展程序」抽屉：标题单独占一排，下面压一条横线
+    function ensureExtHead() {
+        const block = document.getElementById('rm_extensions_block');
+        if (!block || !block.isConnected) return;
+        let head = document.getElementById('mf-ext-head');
+        if (!head || !head.isConnected) {
+            head = document.createElement('div');
+            head.id = 'mf-ext-head';
+            head.className = 'mf-ext-head';
+            head.innerHTML = '<div class="mf-ext-title">扩展程序</div><div class="mf-ext-hr"></div>';
+            block.insertBefore(head, block.firstChild);
+        }
+        const old = block.querySelector('.extensions_block h3[data-i18n="Extensions"]');
+        if (old && old.style.display !== 'none') old.style.display = 'none';
+    }
+
+    // 「重命名」：从「更多」里提出来，做成标签上方一整排输入框 + ✓ / ✕
+    function editAvatar() {
+        const c = stCtx();
+        if (!c) return '';
+        const idx = c.characterId;
+        const ch = c.characters && c.characters[idx];
+        return ch && ch.avatar ? ch.avatar : '';
+    }
+
+    let mfCsrfToken = '';
+
+    // 酒馆 1.19 的 script.js 是 ES module，getRequestHeaders 不是全局函数，
+    // 自己拼 headers 会漏掉 X-CSRF-Token，POST 一律 403。这里按优先级取。
+    async function mfHeaders() {
+        const c = stCtx();
+        try {
+            if (c && typeof c.getRequestHeaders === 'function') return c.getRequestHeaders();
+        } catch { /* 走下面的兜底 */ }
+        if (typeof window.getRequestHeaders === 'function') return window.getRequestHeaders();
+        if (!mfCsrfToken) {
+            try {
+                const r = await fetch('/csrf-token', { cache: 'no-store' });
+                const j = await r.json();
+                mfCsrfToken = (j && j.token) || '';
+            } catch { /* 忽略 */ }
+        }
+        const h = { 'Content-Type': 'application/json' };
+        if (mfCsrfToken) h['X-CSRF-Token'] = mfCsrfToken;
+        return h;
+    }
+
+    async function doRename(name) {
+        const avatar = editAvatar();
+        if (!avatar || !name) return false;
+        try {
+            const headers = await mfHeaders();
+            const res = await fetch('/api/characters/rename', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ avatar_url: avatar, new_name: name }),
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            const c = stCtx();
+            if (c && c.characters && c.characters[c.characterId]) {
+                c.characters[c.characterId].name = name;
+                if (data && data.avatar) c.characters[c.characterId].avatar = data.avatar;
+            }
+            if (window.toastr) window.toastr.success('已重命名为「' + name + '」', 'willbedark 工作台');
+            return true;
+        } catch (e) {
+            if (window.toastr) window.toastr.error('重命名失败：' + (e && e.message ? e.message : e), 'willbedark 工作台');
+            return false;
+        }
+    }
+
+    function ensureRenameRow() {
+        const tags = document.getElementById('tags_div');
+        const old = document.getElementById('mf-rename-row');
+        const avatar = editAvatar();
+        if (!tags || !tags.isConnected || !avatar) {
+            if (old && old.isConnected) old.remove();
+            return;
+        }
+        let row = old;
+        if (!row || !row.isConnected) {
+            row = document.createElement('div');
+            row.id = 'mf-rename-row';
+            row.className = 'mf-rename-row';
+            row.innerHTML = '<input class="text_pole mf-rename-input" type="text" autocomplete="off" spellcheck="false" placeholder="角色名称">'
+                + '<div class="mf-rename-btn mf-rename-ok" title="确认修改"><i class="fa-solid fa-check"></i></div>'
+                + '<div class="mf-rename-btn mf-rename-no" title="取消修改"><i class="fa-solid fa-xmark"></i></div>';
+            const input = row.querySelector('.mf-rename-input');
+            const ok = row.querySelector('.mf-rename-ok');
+            const no = row.querySelector('.mf-rename-no');
+            const sync = () => {
+                const base = row.dataset.base || '';
+                const dirty = input.value.trim() !== base && input.value.trim() !== '';
+                ok.classList.toggle('on', dirty);
+                no.classList.toggle('on', dirty);
+            };
+            input.addEventListener('input', sync);
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); ok.click(); }
+                if (e.key === 'Escape') { e.preventDefault(); no.click(); }
+            });
+            ok.addEventListener('click', async (e) => {
+                e.preventDefault(); e.stopPropagation();
+                const name = input.value.trim();
+                if (!name) return;
+                ok.classList.add('busy');
+                const okDone = await doRename(name);
+                ok.classList.remove('busy');
+                if (okDone) {
+                    row.dataset.base = name;
+                    const pole = document.getElementById('character_name_pole');
+                    if (pole) pole.value = name;
+                }
+                sync();
+            });
+            no.addEventListener('click', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                input.value = row.dataset.base || '';
+                sync();
+            });
+            row.__sync = sync;
+        }
+        if (row.nextElementSibling !== tags) tags.parentElement.insertBefore(row, tags);
+        const pole = document.getElementById('character_name_pole');
+        const cur = (pole && pole.value ? pole.value : '')
+            || (stCtx()?.characters?.[stCtx()?.characterId]?.name || '');
+        const input = row.querySelector('.mf-rename-input');
+        if (!row.dataset.base) {
+            row.dataset.base = cur;
+            input.value = cur;
+        } else if (row.dataset.base !== cur) {
+            // 名字被别处改了（切角色 / 保存后重载），才同步过来，别覆盖正在输入的内容
+            row.dataset.base = cur;
+            if (document.activeElement !== input) input.value = cur;
+        }
+        if (row.__sync) row.__sync();
     }
 
     // 世界书列表：已经启用的那几行，在行尾贴上「已启用」
@@ -2191,6 +2570,13 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         ensureAdvBack();
         paintWorldMarks();
         ensureWelcomeHead();
+        ensureBgBack();
+        ensureCharBarLabels();
+        ensureCharBarLayout();
+        ensureApiBack();
+        ensureExtHead();
+        ensureCreatePreview();
+        ensureRenameRow();
         syncCreatePageFlag();
 
         // 面具的「创建」按钮：去掉左边的问号图标，只留文字，并改名为「新建面具」
@@ -2211,6 +2597,11 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     function boot() {
+        // v0.9.9：面板里第二排的三个勾选撤掉了，这三项固定开启
+        state.skin = true;
+        state.layout = true;
+        state.msgActions = true;
+        save();
         buildFab();
         buildSettings();
         attach();
@@ -2240,8 +2631,17 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             ensureHomeMore();
             ensureHomeBackgroundBtn();
             syncBackground();
+            ensureGridAvatars();
             if (document.body.classList.contains('mufy-mobile')) syncBnav();
         }, 2500);
+        // 切到网格、翻页、刷新角色列表时立刻换图，别等下一轮
+        const mfCharBlock = document.getElementById('rm_print_characters_block');
+        if (mfCharBlock && !mfCharBlock.dataset.mfHdWatch) {
+            mfCharBlock.dataset.mfHdWatch = '1';
+            new MutationObserver(() => ensureGridAvatars())
+                .observe(mfCharBlock, { childList: true });
+        }
+        ensureGridAvatars();
         // 弹窗开/关要立刻反映到底部导航上，别等 2.5 秒那一轮
         setInterval(syncModalState, 400);
         // 换了聊天 / 换了角色，就把那一份自己的预览面板状态取出来

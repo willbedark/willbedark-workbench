@@ -2035,3 +2035,507 @@ body.mufy-skin #send_textarea:focus {
     box-shadow: none !important;
 }
 
+
+/* ===================== v0.9.9 ===================== */
+
+/* 1) 主页面两排快捷按钮：间距统一、两排整体居中、下排改黑底 */
+#mufy-home-more-anchor {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+}
+#mufy-home-more-anchor > * { margin: 0 !important; }
+#mufy-home-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    margin-top: 8px;
+}
+#mufy-home-more .mf-hm-btn {
+    background: #101018 !important;
+    border: 1px solid rgba(255, 255, 255, .10) !important;
+    color: #eaeaf3 !important;
+    border-radius: 10px;
+    padding: 6px 12px !important;
+    font-size: 12px !important;
+    line-height: 1.2 !important;
+    height: auto !important;
+    opacity: 1;
+}
+#mufy-home-more .mf-hm-btn:hover {
+    border-color: rgba(124, 92, 255, .55) !important;
+    color: #fff !important;
+}
+#mufy-home-more .mf-hm-btn i {
+    font-size: 12px;
+    opacity: .85;
+    margin-right: 4px;
+}
+
+/* 2) 「背景」抽屉：标题左边的返回键 */
+.mf-bg-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    margin-right: 8px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .06);
+    border: 1px solid rgba(255, 255, 255, .12);
+    color: #dcdce8;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    user-select: none;
+}
+.mf-bg-back:hover {
+    background: rgba(124, 92, 255, .22);
+    border-color: rgba(124, 92, 255, .45);
+    color: #fff;
+}
+.mf-bg-back i { font-size: 11px; }
+.bg-header-row-1 {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* 3) 角色列表工具条：四个按钮「图标＋文字」，排序框收窄 */
+#rm_button_bar {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+#rm_button_bar .mf-cbtn {
+    width: auto !important;
+    flex: 0 0 auto;
+    display: inline-flex !important;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+#rm_button_bar .mf-cbtn .mf-cbtn-txt { font-size: 12px; line-height: 1.3; }
+#rm_button_bar #character_sort_order {
+    flex: 0 0 auto !important;
+    width: 118px !important;
+    min-width: 0 !important;
+    max-width: 118px !important;
+    padding: 4px 6px !important;
+    font-size: 12px !important;
+}
+
+/* 4) 网格视图：竖版长方形卡片，列数随宽度自动增减（mufy 的做法：卡有最小宽度，够不够塞下一列决定是 3 张还是 4 张） */
+body.mufy-skin.charListGrid #rm_print_characters_block {
+    --mf-card-min: 126px;
+    --mf-card-gap: 8px;
+    display: grid !important;
+    /* auto-fit：列数够不够看最小宽度，剩下的空间全部均分给现有卡；
+       角色很少（比如只有 2 个）时，空轨道会收起来，两张卡直接占满整行 */
+    grid-template-columns: repeat(auto-fit, minmax(var(--mf-card-min), 1fr));
+    gap: var(--mf-card-gap);
+    align-items: start;
+    justify-items: stretch;
+    align-content: start;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .character_select,
+body.mufy-skin.charListGrid #rm_print_characters_block .group_select {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    aspect-ratio: 2 / 3;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #0d0d14;
+    border: 1px solid rgba(255, 255, 255, .07);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+    align-self: start;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .character_select > .avatar,
+body.mufy-skin.charListGrid #rm_print_characters_block .group_select > .avatar {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    outline: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #0d0d14 !important;
+    overflow: hidden;
+    flex: none !important;
+    display: block !important;
+    z-index: 0;
+}
+/* 封面必须是长方形：酒馆原生的 .avatar img 是 50% 圆角（宽高不等就变椭圆），这里全部清掉 */
+body.mufy-skin.charListGrid #rm_print_characters_block .character_select > .avatar img,
+body.mufy-skin.charListGrid #rm_print_characters_block .group_select > .avatar img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    display: block !important;
+    object-fit: cover;
+    object-position: center top;
+    border: 0 !important;
+    outline: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    image-rendering: auto;
+}
+/* 卡片下半部分：高度写死，名字 / tag / 简介三行各占固定位置，内容多少都不许挪动 */
+body.mufy-skin.charListGrid #rm_print_characters_block .character_select_container {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100% !important;
+    max-width: none !important;
+    height: 90px !important;
+    box-sizing: border-box !important;
+    padding: 12px 9px 9px !important;
+    margin: 0 !important;
+    background: linear-gradient(to top, rgba(6, 6, 10, .97) 0%, rgba(6, 6, 10, .78) 55%, rgba(6, 6, 10, 0) 100%);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    overflow: hidden;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .character_name_block {
+    order: 1;
+    width: 100%;
+    height: 18px;
+    min-height: 18px;
+    max-height: 18px;
+    display: flex !important;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .ch_name {
+    width: 100% !important;
+    max-width: none !important;
+    height: 18px !important;
+    line-height: 18px !important;
+    text-align: left !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #fff !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .character_version,
+body.mufy-skin.charListGrid #rm_print_characters_block .ch_avatar_url,
+body.mufy-skin.charListGrid #rm_print_characters_block .ch_add_placeholder { display: none !important; }
+body.mufy-skin.charListGrid #rm_print_characters_block .ch_description {
+    order: 3;
+    display: -webkit-box !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    max-height: 28px !important;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal !important;
+    text-align: left !important;
+    font-size: 11px !important;
+    line-height: 1.3 !important;
+    color: #c2c2d0 !important;
+    margin: 3px 0 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .tags_inline {
+    order: 2;
+    display: flex !important;
+    flex-wrap: nowrap;
+    gap: 4px;
+    height: 17px !important;
+    min-height: 17px !important;
+    max-height: 17px !important;
+    margin: 3px 0 0 !important;
+    overflow: hidden;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .tags_inline .tag {
+    font-size: 10px !important;
+    height: auto !important;
+    line-height: 1.4 !important;
+    padding: 1px 6px !important;
+    border: 0 !important;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .16) !important;
+    color: #e6e6f2 !important;
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .ch_fav_icon {
+    position: absolute !important;
+    top: 6px;
+    right: 6px;
+    z-index: 3;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .ch_fav_icon:not(.fa-solid) { display: none !important; }
+/* 3b) 工具条按钮：压过酒馆自带的 30px 方按钮尺寸 */
+#rm_button_bar .mf-cbtn,
+#rm_button_bar div.mf-cbtn {
+    width: auto !important;
+    min-width: 0 !important;
+    height: 30px !important;
+    padding: 0 13px !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(255, 255, 255, .12) !important;
+    background: rgba(255, 255, 255, .06) !important;
+    font-size: 12px !important;
+    line-height: 28px !important;
+    gap: 6px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+}
+#rm_button_bar .mf-cbtn::before {
+    font-size: 12px !important;
+    line-height: 1 !important;
+}
+/* ================= v0.9.13 ================= */
+
+/* 1) 列表视图（非网格）：角色之间拉开上下间距 */
+body.mufy-skin:not(.charListGrid) #rm_print_characters_block .character_select,
+body.mufy-skin:not(.charListGrid) #rm_print_characters_block .group_select {
+    margin: 0 0 10px 0 !important;
+    padding: 8px !important;
+    border-radius: 12px;
+}
+body.mufy-skin:not(.charListGrid) #rm_print_characters_block .character_select:last-child,
+body.mufy-skin:not(.charListGrid) #rm_print_characters_block .group_select:last-child {
+    margin-bottom: 0 !important;
+}
+
+/* 2) 工具条重排：第一排四个按钮居中；第二排收藏/群聊/加文件贴左，A-Z 与搜索贴右墙 */
+#rm_button_bar {
+    justify-content: center !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+}
+.mf-charrow-2 {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    width: 100%;
+}
+.mf-charrow-2 #rm_buttons_container {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 !important;
+}
+.mf-charrow-2 #character_sort_order {
+    flex: 0 0 auto !important;
+    width: 118px !important;
+    min-width: 0 !important;
+    max-width: 118px !important;
+    margin-left: auto !important;
+    padding: 4px 6px !important;
+    font-size: 12px !important;
+}
+.mf-charrow-2 #rm_button_search {
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+}
+
+/* 4) API 连接抽屉左上角返回键（背景抽屉同款） */
+.mf-drawer-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    margin: 4px 0 6px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .08);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+}
+.mf-drawer-back:hover { background: rgba(255, 255, 255, .18); }
+.mf-drawer-back i { font-size: 11px; }
+
+/* 5) 扩展程序抽屉：标题单独一排 + 一条横线 */
+.mf-ext-head { padding: 2px 0 4px; }
+.mf-ext-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+    letter-spacing: 1px;
+}
+.mf-ext-hr {
+    height: 1px;
+    margin-top: 8px;
+    background: rgba(255, 255, 255, .18);
+}
+
+/* 3) 角色创建/编辑页：开场白下面的内嵌实时预览 */
+.mf-create-preview {
+    margin: 10px 0 14px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .03);
+    overflow: hidden;
+}
+.mf-cp-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, .1);
+}
+.mf-cp-title { font-size: 13px; font-weight: 600; color: #fff; }
+.mf-cp-tip { font-size: 11px; color: rgba(255, 255, 255, .45); flex: 1; }
+.mf-cp-open {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 8px;
+    border: 0;
+    background: #7c5cff;
+    color: #fff;
+    cursor: pointer;
+}
+.mf-inline-frame {
+    width: 100%;
+    height: 300px;
+    border: 0;
+    display: block;
+    background: #0b0b12;
+}
+/* 4) 重命名：标签上方整排输入框 + ✓ / ✕ */
+.mf-rename-row {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0 6px;
+    width: 100%;
+}
+.mf-rename-row .mf-rename-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 32px !important;
+    padding: 0 10px !important;
+    border-radius: 10px !important;
+    background: rgba(255, 255, 255, .05) !important;
+    border: 1px solid rgba(255, 255, 255, .14) !important;
+    color: #fff !important;
+    font-size: 13px !important;
+}
+.mf-rename-row .mf-rename-input:focus {
+    outline: none !important;
+    border-color: #7c5cff !important;
+    box-shadow: 0 0 0 2px rgba(124, 92, 255, .25) !important;
+}
+.mf-rename-row .mf-rename-btn {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    font-size: 13px;
+    cursor: pointer;
+    color: #fff;
+    background: rgba(255, 255, 255, .08);
+    transition: filter .15s, background .15s;
+}
+.mf-rename-row .mf-rename-btn.on { display: flex; }
+.mf-rename-row .mf-rename-ok { background: #2fa36b; }
+.mf-rename-row .mf-rename-no { background: rgba(255, 255, 255, .12); }
+.mf-rename-row .mf-rename-btn:hover { filter: brightness(1.15); }
+.mf-rename-row .mf-rename-ok.busy { opacity: .55; pointer-events: none; }
+
+/* ===== v0.9.14 工具条四个按钮：真·长条，不准被压扁 ===== */
+body.mufy-skin #rm_button_bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+    padding: 6px 2px !important;
+}
+body.mufy-skin #rm_button_bar > .mf-cbtn {
+    flex: 0 0 auto !important;
+    flex-grow: 0 !important;
+    flex-shrink: 0 !important;
+    width: auto !important;
+    min-width: max-content !important;
+    max-width: none !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(255, 255, 255, .14) !important;
+    background: rgba(255, 255, 255, .07) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 7px !important;
+    font-size: 13px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+body.mufy-skin #rm_button_bar > .mf-cbtn::before {
+    position: static !important;
+    margin: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+}
+body.mufy-skin #rm_button_bar > .mf-cbtn .mf-cbtn-txt {
+    font-size: 13px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+}
+@media (max-width: 430px) {
+    body.mufy-skin #rm_button_bar { gap: 6px !important; }
+    body.mufy-skin #rm_button_bar > .mf-cbtn { padding: 0 10px !important; font-size: 12px !important; }
+    body.mufy-skin #rm_button_bar > .mf-cbtn .mf-cbtn-txt { font-size: 12px !important; }
+}
+
+/* 关键：酒馆原生给 #rm_button_bar .menu_button 设了 aspect-ratio:1，
+   宽高比 1 会把「auto 宽」重新算成 32px，四个按钮就挤成一坨。必须掐掉。 */
+body.mufy-skin #rm_button_bar > .mf-cbtn {
+    aspect-ratio: auto !important;
+    box-sizing: border-box !important;
+}
