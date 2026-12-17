@@ -30,7 +30,7 @@
     }
 
     // 换构建就清一次旧设置（本次是全新安装，之前的脏数据一律丢掉）
-    const BUILD_TAG = '0.9.35';
+    const BUILD_TAG = '0.9.36';
     try {
         if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
             localStorage.removeItem(LS_KEY);
@@ -686,9 +686,8 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             // 构建标记一起写掉，否则下次加载的构建守卫会把刚才这份「全关」状态删掉
             localStorage.setItem('mufy_wb_build', BUILD_TAG);
         } catch { /* 存储不可用时也照样重载 */ }
-        const url = new URL(location.href);
-        url.searchParams.set('_mfreset', String(Date.now()));
-        window.location.replace(url.toString());
+        // 回到干净地址（不带任何查询参数），避免上次的参数一直挂在地址栏上
+        window.location.replace(location.origin + location.pathname);
     }
     function buildSettings() {
         if (document.getElementById('mufy-settings-block')) return;
@@ -753,7 +752,12 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
                 localStorage.removeItem('mufy_off');
                 UI_PACK_FLAGS.forEach(f => { state[f] = true; });
                 state.skin = true;
+                // 出场态是冷启动：别把上次的「面板开着 / 停在某个页」带回来，那会像卡死
+                state.open = false;
+                state.autoOpen = false;
+                state.mode = 'chat';
                 save();
+                try { sessionStorage.setItem('mufy_fresh', '1'); } catch { /* 忽略 */ }
                 window.location.reload();
                 return;
             }
@@ -2948,6 +2952,16 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         // 万一上次被打断停在遮罩态，进页先解除，绝不让角色面板整块消失
         document.body.classList.remove('mf-creating');
         document.body.classList.remove('mf-dock-open');
+        // 刚在出厂态里勾选复苏：这是一次冷启动，把上一轮的页面状态清干净，免得像卡死
+        try {
+            if (sessionStorage.getItem('mufy_fresh') === '1') {
+                sessionStorage.removeItem('mufy_fresh');
+                ['mufy-page', 'mufy-tab-create', 'mufy-tab-chat', 'mufy-tab-msg', 'mufy-welcome', 'mf-creating', 'mf-at-create', 'mf-dock-open']
+                    .forEach(c => document.body.classList.remove(c));
+                const p = document.getElementById('mufy-panel');
+                if (p) p.classList.remove('on', 'open', 'mf-open');
+            }
+        } catch { /* 忽略 */ }
         // v0.9.9：面板里第二排的三个勾选撤掉了，这三项固定开启
         state.skin = true;
         state.layout = true;
@@ -3054,8 +3068,20 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     // 恢复出厂设置后，扩展只保留设置面板（好让你能再开回来），其余一律不跑
     const OFF_KEY = 'mufy_off';
     if (localStorage.getItem(OFF_KEY) === '1') {
-        // 皮肤样式表在酒馆是独立加载的，只要它还在，原生控件就可能被残留规则影响
-        try { disableOwnStyles(); } catch { /* 忽略 */ }
+        // 皮肤样式表在酒馆是独立加载的，只要它还在，原生控件就可能被残留规则影响。
+        // 酒馆可能在我们就绪之后才把 style.css 插进 head，所以这里既反复摘，也盯着 head 摘。
+        const killCss = () => { try { disableOwnStyles(); } catch { /* 忽略 */ } };
+        killCss();
+        [200, 600, 1500, 3000, 6000].forEach(t => setTimeout(killCss, t));
+        try {
+            new MutationObserver(killCss).observe(document.head, { childList: true, subtree: true });
+        } catch { /* 忽略 */ }
+        // body 上万一还有我们留下的类名/变量，一并清掉，保证原生界面零干扰
+        try {
+            const keep = document.body.className.split(/\s+/).filter((c) => c && !/^(mufy|mf[-_])/i.test(c));
+            if (keep.join(' ') !== document.body.className) document.body.className = keep.join(' ');
+            ['--mfy-char-bg', '--mfy-accent', '--mfy-side', '--mfy-rail'].forEach(v => document.body.style.removeProperty(v));
+        } catch { /* 忽略 */ }
         let t2 = 0;
         const w2 = setInterval(() => {
             t2++;
@@ -3078,7 +3104,14 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         tries++;
         if (document.getElementById('right-nav-panel') || tries > 200) {
             clearInterval(wait);
-            boot();
+            try {
+                boot();
+            } catch (e) {
+                // 启动阶段任何异常都不要把用户卡在半个界面上：直接退回出厂态
+                console.error('[willbedark 工作台] 启动出错，已自动停用：', e);
+                try { stripOwnDom(); disableOwnStyles(); } catch { /* 忽略 */ }
+                try { localStorage.setItem('mufy_off', '1'); } catch { /* 忽略 */ }
+            }
         }
     }, 150);
 })();
