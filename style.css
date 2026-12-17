@@ -2539,3 +2539,414 @@ body.mufy-skin #rm_button_bar > .mf-cbtn {
     aspect-ratio: auto !important;
     box-sizing: border-box !important;
 }
+
+/* ================= v0.9.16 ================= */
+
+/* 1) 四个按钮强制同一排：窄屏靠缩小内边距/字号，不换行 */
+body.mufy-skin #rm_button_bar {
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    justify-content: center !important;
+}
+@media (max-width: 430px) {
+    body.mufy-skin #rm_button_bar { gap: 4px !important; }
+    body.mufy-skin #rm_button_bar > .mf-cbtn {
+        padding: 0 6px !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        gap: 4px !important;
+        font-size: 11px !important;
+    }
+    body.mufy-skin #rm_button_bar > .mf-cbtn::before { font-size: 10px !important; }
+    body.mufy-skin #rm_button_bar > .mf-cbtn .mf-cbtn-txt { font-size: 11px !important; }
+}
+
+/* 2) 网格：手机端老内核不支持 aspect-ratio 会把卡片高度算成 0，导致上下排重叠。
+      改成 padding-bottom 撑高（宽度的 150%），任何浏览器都不会塌。 */
+body.mufy-skin.charListGrid #rm_print_characters_block {
+    grid-auto-rows: max-content !important;
+    row-gap: 10px !important;
+    column-gap: 8px !important;
+    align-content: start !important;
+}
+body.mufy-skin.charListGrid #rm_print_characters_block .character_select,
+body.mufy-skin.charListGrid #rm_print_characters_block .group_select {
+    aspect-ratio: auto !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    padding: 0 0 150% 0 !important;
+    box-sizing: border-box !important;
+    position: relative !important;
+    overflow: hidden !important;
+}
+
+/* 3) 进创建页时先压住角色列表，别让「列表 + 收藏角色提示」闪一下 */
+body.mf-creating #rm_print_characters_block,
+body.mf-creating #charListFixedTop,
+body.mf-creating #character_search_bar,
+body.mf-creating #form_character_search_form,
+body.mf-creating .rm_tag_controls,
+body.mf-creating #rm_print_characters_pagination {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    transition: none !important;
+}
+
+/* 4) 主页面顶部贴边：清掉上方的空白 */
+body.mufy-welcome #chat {
+    justify-content: flex-start !important;
+    padding-top: 0 !important;
+}
+body.mufy-welcome .welcomePanel {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+}
+body.mufy-welcome .mf-welcome-head {
+    padding-top: 2px !important;
+    margin-top: 0 !important;
+}
+
+/* 5) 底部导航选中态：半磨砂玻璃 + 白色细描边 + 白色光晕，顶部横条改深灰 */
+#mufy-bnav .mf-bn-item.on {
+    color: #fff;
+    border-color: rgba(255, 255, 255, .8);
+    background: rgba(255, 255, 255, .13);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+    backdrop-filter: blur(10px) saturate(150%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 18px rgba(255, 255, 255, .2), inset 0 1px 0 rgba(255, 255, 255, .28);
+}
+#mufy-bnav .mf-bn-item.on .mf-bn-dot {
+    width: 25px;
+    background: #3a3a42 !important;
+}
+
+/* ===== v0.9.17：彻底删掉「列表按钮 + 收藏角色以…热切换区」这一排 ===== */
+body.mufy-skin #CharListButtonAndHotSwaps {
+    display: none !important;
+}
+
+/* ================= v0.9.18 ================= */
+
+/* 1) 点加号：只压角色列表本身，绝不把整个角色面板设成透明（否则一走神就整块看不见） */
+body.mf-creating #rm_print_characters_block,
+body.mf-creating #charListFixedTop,
+body.mf-creating #rm_print_characters_pagination {
+    visibility: hidden !important;
+}
+
+/* 2) 实时预览：钉在角色创建/编辑页最底部，上面输入下面跟着变 */
+#mf-create-preview.mf-cp-dock {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    height: 36vh;
+    max-height: 440px;
+    z-index: 9998;
+    display: flex;
+    flex-direction: column;
+    margin: 0 !important;
+    border-radius: 14px;
+    overflow: hidden;
+    background: rgba(11, 11, 17, .96);
+    border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, .55);
+}
+#mf-create-preview.mf-cp-dock .mf-cp-head {
+    flex: 0 0 auto;
+    border-bottom: 1px solid rgba(255, 255, 255, .1);
+}
+#mf-create-preview.mf-cp-dock .mf-cp-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+}
+#mf-create-preview.mf-cp-dock .mf-inline-frame {
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    flex: 1 1 auto;
+    border: 0;
+    display: block;
+    background: #0b0b12;
+}
+body.mf-dock-open #form_create {
+    padding-bottom: calc(36vh + 84px) !important;
+}
+body.mf-dock-open #mf-create-preview.mf-cp-dock { display: flex !important; }
+body.mf-dock-open:not(.mufy-bnav-on) #mf-create-preview.mf-cp-dock { bottom: 8px; }
+
+/* ===== v0.9.19：位置仍固定屏幕底部（v0.9.18 已定义），这里只保证宽度与层级 ===== */
+#mf-create-preview.mf-cp-dock {
+    width: auto !important;
+    height: 36vh !important;
+    max-height: 440px !important;
+    z-index: 99999 !important;
+}
+body.mf-dock-open #form_create {
+    padding-bottom: calc(36vh + 76px) !important;
+}
+
+/* ================= v0.9.19 ================= */
+
+/* 预览默认不出现，只有确认在创建/编辑页时才显示 */
+#mf-create-preview.mf-cp-dock { display: none; }
+body.mf-dock-open #mf-create-preview.mf-cp-dock { display: flex !important; }
+
+/* 高度收紧，别把表单挤没了 */
+#mf-create-preview.mf-cp-dock { height: min(34vh, 320px); }
+body.mf-dock-open #form_create { padding-bottom: calc(min(34vh, 320px) + 90px) !important; }
+
+/* 收起 / 展开 */
+#mf-create-preview .mf-cp-min {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 3px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(255, 255, 255, .08);
+    color: #eee;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+}
+#mf-create-preview .mf-cp-min:hover { background: rgba(255, 255, 255, .16); }
+#mf-create-preview.mf-cp-dock.min { height: auto !important; }
+#mf-create-preview.mf-cp-dock.min .mf-cp-body { display: none !important; }
+body.mf-dock-open #form_create { transition: padding-bottom .15s ease; }
+
+/* ===== v0.9.18 ===== */
+
+/* 1) 点＋时整块右面板先不画，等创建表单出来再一次性显示，杜绝角色列表闪一下 */
+body.mf-creating #right-nav-panel > * {
+    opacity: 0 !important;
+}
+
+/* 2) 实时预览：钉在创建/编辑表单的最下面，随页面滚动但始终贴在底部可见 */
+#mf-create-preview {
+    position: sticky !important;
+    bottom: 0 !important;
+    left: auto !important;
+    right: auto !important;
+    top: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    max-height: 42vh !important;
+    margin: 12px 0 0 !important;
+    border: 1px solid rgba(255, 255, 255, .14) !important;
+    border-radius: 12px !important;
+    background: #0b0b12 !important;
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, .45) !important;
+    z-index: 6 !important;
+    overflow: hidden !important;
+}
+#mf-create-preview .mf-cp-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, .1);
+    background: rgba(255, 255, 255, .03);
+}
+#mf-create-preview .mf-cp-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    overflow: auto;
+}
+#mf-create-preview .mf-inline-frame {
+    width: 100% !important;
+    height: 280px !important;
+    min-height: 200px !important;
+    border: 0 !important;
+    display: block;
+}
+
+/* ================= v0.9.18 ================= */
+
+/* 1) 创建/编辑角色页底部：预览钉死在页面最下方，输入时实时刷新 */
+body.mufy-skin #rm_ch_create_block {
+    padding-bottom: 0 !important;
+}
+body.mufy-skin .mf-create-preview {
+    position: sticky !important;
+    bottom: 0 !important;
+    z-index: 8;
+    flex: 0 0 auto;
+    height: 300px;
+    max-height: 42vh;
+    margin: 8px 0 0 !important;
+    border-radius: 12px 12px 0 0;
+    background: #0b0b12;
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, .45);
+    display: flex !important;
+    flex-direction: column;
+    overflow: hidden;
+}
+body.mufy-skin .mf-create-preview .mf-cp-head {
+    flex: 0 0 auto;
+}
+body.mufy-skin .mf-create-preview .mf-cp-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+}
+body.mufy-skin .mf-create-preview .mf-inline-frame {
+    width: 100% !important;
+    height: 100% !important;
+    flex: 1 1 auto;
+    border: 0;
+    background: #0b0b12;
+}
+
+/* 2) 进创建页时连列表容器一起藏，别闪角色列表 */
+body.mf-creating #rm_characters_block {
+    visibility: hidden !important;
+}
+
+/* 3) 创建过渡：整块右侧面板先别显示，等编辑表单真的出来 */
+body.mf-creating #right-nav-panel,
+body.mf-creating #rm_characters_block,
+body.mf-creating #rm_ch_create_block {
+    visibility: hidden !important;
+}
+
+/* ================= v0.9.21 ================= */
+
+/* 1) 实时预览：纯文档流内嵌，紧跟开场白下面，随页面一起滚动，绝不固定在屏幕上 */
+#mf-create-preview,
+body.mufy-skin #mf-create-preview,
+#mf-create-preview.mf-cp-dock {
+    position: static !important;
+    inset: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    z-index: auto !important;
+    display: block !important;
+    width: 100% !important;
+    margin: 12px 0 6px !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+    background: rgba(255, 255, 255, .03) !important;
+}
+
+#mf-create-preview .mf-cp-body,
+body.mufy-skin .mf-create-preview .mf-cp-body,
+#mf-create-preview.mf-cp-dock .mf-cp-body {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    flex: none !important;
+}
+
+#mf-create-preview .mf-inline-frame,
+body.mufy-skin .mf-create-preview .mf-inline-frame,
+#mf-create-preview.mf-cp-dock .mf-inline-frame {
+    width: 100% !important;
+    height: 62vh !important;
+    min-height: 380px !important;
+    max-height: 640px !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    background: #0b0b12 !important;
+}
+
+/* 旧版为「底部停靠」留的空白必须清掉，否则开场白下面还是会空一大块 */
+body.mf-dock-open #form_create { padding-bottom: 0 !important; }
+body.mf-dock-open #mf-create-preview.mf-cp-dock { display: block !important; }
+
+/* 2) 生成中的「停止」键：盖在发送键的位置上，外观跟发送键一致 */
+body.mufy-mobile #mes_stop { color: #fff !important; }
+
+/* ================= v0.9.21 补充：进创建页不再闪列表 ================= */
+
+/* 点＋的瞬间把整个右面板藏起来，等编辑表单真正就绪再一次性画出来，
+   中间不会再有「角色列表 → 收藏角色以… → 编辑页」的三段闪 */
+body.mf-creating #right-nav-panel,
+body.mf-creating #right-nav-panel > * {
+    visibility: hidden !important;
+    opacity: 1 !important;
+    transition: none !important;
+}
+body.mf-creating { background: #0b0b12 !important; }
+
+/* 这排「列表按钮 / 收藏角色以…热切换区」在角色列表、创建页、编辑页一律不出现 */
+#CharListButtonAndHotSwaps,
+#CharListButtonAndHotSwaps * {
+    display: none !important;
+}
+
+/* ================= v0.9.22 ================= */
+
+/* 1) 输入栏：☰ 与魔法棒死贴左边墙，中间输入框吃掉所有剩余宽度（按钮少就变长，多就变短） */
+body.mufy-mobile #nonQRFormItems {
+    justify-content: flex-start !important;
+    align-items: flex-end !important;
+}
+body.mufy-mobile #leftSendForm {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    margin: 0 4px 0 0 !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    gap: 2px !important;
+}
+body.mufy-mobile #leftSendForm > div { flex: 0 0 auto !important; }
+body.mufy-mobile #rightSendForm {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    justify-content: flex-end !important;
+    align-items: center !important;
+}
+body.mufy-mobile #send_textarea {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+}
+
+/* 2) 聊天里的消息允许跑整段 HTML：去掉文字排版的内边距，让卡片自己撑开 */
+.mf-html-mes .mes_text {
+    padding: 0 !important;
+    font-size: inherit !important;
+    line-height: normal !important;
+    overflow: visible !important;
+}
+.mf-html-mes .mes_text img { max-width: 100% !important; height: auto !important; }
+.mf-html-mes .mes_text script { display: none !important; }
+
+/* ================= v0.9.23：小剧场 ================= */
+
+/* 编辑页里描述下面那块，和描述/开场白同一套外观 */
+#mf-theater-wrap {
+    margin-top: 12px;
+    width: 100%;
+}
+#mf-theater-wrap .title_restorable { margin: 0 0 4px; padding: 0; }
+#mf_theater_textarea {
+    width: 100%;
+    min-height: 170px;
+    box-sizing: border-box;
+    resize: vertical;
+}
+.mf-theater-note {
+    font-size: 11px;
+    line-height: 1.7;
+    opacity: .55;
+    padding: 4px 2px 0;
+}
+
+/* 聊天页：开场白上方那一整块，不参与楼层 */
+.mf-theater-block {
+    width: 100%;
+    margin: 8px 0 12px;
+    padding: 0;
+}
+.mf-theater-block img { max-width: 100% !important; height: auto !important; }
+.mf-theater-block script { display: none !important; }

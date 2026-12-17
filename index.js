@@ -28,6 +28,15 @@
         try { return JSON.parse(raw) || {}; } catch { return {}; }
     }
 
+    // 换构建就清一次旧设置（本次是全新安装，之前的脏数据一律丢掉）
+    const BUILD_TAG = '0.9.18';
+    try {
+        if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
+            localStorage.removeItem(LS_KEY);
+            localStorage.setItem('mufy_wb_build', BUILD_TAG);
+        }
+    } catch { /* 无痕模式忽略 */ }
+
     const state = Object.assign({
         userCss: '',
         applyToChat: false,
@@ -357,21 +366,18 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         return true;
     }
 
-    // 角色创建/编辑页里，开场白下面那块内嵌预览（固定按 HTML 效果渲染，跟上面那个弹窗无关）
-    function renderInline() {
-        const box = document.getElementById('mf-inline-frame');
-        if (!box || !box.contentDocument) return;
+    // 创建/编辑角色页里、开场白正下方那块内嵌预览：按「聊天界面」渲染
+    let inlineSig = '';
+    function renderInline(force) {
+        const frame = document.getElementById('mf-inline-frame');
+        if (!frame || !frame.contentDocument) return;
+        const sig = [readName(), readField('description'), readField('first'), readField('example')].join('\u0001');
+        if (!force && sig === inlineSig) return;
+        inlineSig = sig;
         const keepMode = state.mode;
-        state.mode = 'raw';
-        paintFrame(box, readName(), ctx()?.name1 || 'User', true);
+        state.mode = 'chat';
+        paintFrame(frame, readName(), ctx()?.name1 || 'User', true);
         state.mode = keepMode;
-        // 内容多高，预览框就多高，别让整张卡被 300px 切成一半
-        try {
-            const doc = box.contentDocument;
-            const stage = doc && doc.getElementById('mf-stage');
-            const h = stage ? Math.ceil(stage.getBoundingClientRect().height) : 0;
-            if (h) box.style.height = Math.max(240, Math.min(1200, h + 24)) + 'px';
-        } catch { /* 跨域保护 */ }
     }
 
     function render() {
@@ -1091,6 +1097,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 if (ctTab === 'chars') {
                     openDrawerById('rightNavHolder', true);
                     fireClick('#rm_button_characters', 20);
+                    enterCreateTransition();
                     fireClick('#rm_button_create', 70);
                 } else {
                     openDrawerById('WI-SP-button', true);
@@ -1329,9 +1336,9 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                     resetCharsPanel();
                     ctTab = 'chars';
                     ensureCharsTabs();
+                    enterCreateTransition();
                     openDrawerById('rightNavHolder', true);
-                    fireClick('#rm_button_characters', 25);
-                    fireClick('#rm_button_create', 90);
+                    fireClick('#rm_button_create', 60);
                 } else if (k === 'ext') {
                     // 4号＝扩展程序
                     setNavActive('ext');
@@ -1361,6 +1368,24 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     function expandRecentChats() {
         const show = document.querySelector('.welcomePanel .showRecentChats');
         if (show) show.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }
+
+    // 进「新建角色」的一瞬间先把列表压住，等名字输入框出现再放出来；
+    // 硬上限压到 450ms，返回列表时绝不能再等
+    let createWatchIv = null;
+    function endCreateTransition() {
+        if (createWatchIv) { clearInterval(createWatchIv); createWatchIv = null; }
+        document.body.classList.remove('mf-creating');
+    }
+    function enterCreateTransition() {
+        if (editorPageOpen()) return;
+        document.body.classList.add('mf-creating');
+        if (createWatchIv) clearInterval(createWatchIv);
+        const t0 = Date.now();
+        // 必须等编辑表单真的显示出来才撤遮蔽，不能靠固定毫秒猜（猜短了就会闪一下列表）
+        createWatchIv = setInterval(() => {
+            if (editorPageOpen() || Date.now() - t0 > 2500) endCreateTransition();
+        }, 30);
     }
 
     // 把角色面板复位到“角色列表”，避免上次点＋留下的新建角色表单串到别的页面
@@ -1542,6 +1567,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         timer = setTimeout(() => {
             timer = null;
             if (state.open) render();
+            renderInline();
             syncChatCss();
         }, DEBOUNCE);
     }
@@ -1878,13 +1904,27 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (open === last) return;
             last = open;
             if (open) {
-                // 进角色列表/编辑页不再自动弹浮窗，只在页内做内嵌预览
+                // 进角色列表/编辑页：底部停靠预览立刻挂上，不要等 2 秒轮询
+                ensureCreatePreview();
                 schedule();
             } else if (state.open && !userDragged) {
+                ensureCreatePreview();
                 // 用户自己拖过面板就当他要用，不再自动收起
                 closePanel();
+            } else {
+                ensureCreatePreview();
             }
         }, 400);
+
+        // 直接点「新建角色」也走同一套过渡；点返回/切页立刻收掉遮蔽
+        document.addEventListener('click', (e) => {
+            const t = e.target;
+            if (!t || typeof t.closest !== 'function') return;
+            if (t.closest('#rm_button_create')) enterCreateTransition();
+            if (t.closest('#rm_button_back') || t.closest('#rm_button_characters') || t.closest('#mufy-bnav [data-bn]')) endCreateTransition();
+            // 保存角色后，把「小剧场」写回角色卡（不参与提示词）
+            if (t.closest('#create_button')) setTimeout(saveTheater, 1000);
+        }, true);
 
         // 点小球：展开/收起这一条消息的按钮，同时把别的收起来
         document.addEventListener('click', (e) => {
@@ -2335,34 +2375,50 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         if (search && search.parentElement !== row2) row2.appendChild(search);
     }
 
-    // 角色创建/编辑页：开场白下面加一块内嵌实时预览
+    // 角色创建/编辑页：实时预览钉在页面最下面（固定停靠），上面打字下面就变
+    function editorPageOpen() {
+        // 必须先确认右侧抽屉是开着的；抽屉收起时里面的表单仍有尺寸，
+        // 只看 firstMessageWrapper 会在聊天页/列表页也冒出预览条
+        const panel = document.getElementById('right-nav-panel');
+        if (!panel || panel.classList.contains('closedDrawer') || panel.getBoundingClientRect().width === 0) return false;
+        const block = document.getElementById('rm_ch_create_block');
+        if (!block) return false;
+        const st = getComputedStyle(block);
+        if (st.display === 'none' || st.visibility === 'hidden') return false;
+        return block.getBoundingClientRect().height > 0;
+    }
+
     function ensureCreatePreview() {
-        const ta = document.getElementById('firstmessage_textarea') || document.getElementById('first_message_textarea');
         const old = document.getElementById('mf-create-preview');
-        if (!ta) {
+        // 开场白的真实容器是 #firstMessageWrapper：预览直接挂成它的最后一个子节点，
+        // 这样不管表单怎么重排，它永远在开场白输入框正下方
+        const host = document.getElementById('firstMessageWrapper')
+            || document.getElementById('first_message_div')
+            || document.getElementById('rm_ch_create_block');
+        if (!host) {
             if (old && old.isConnected) old.remove();
             return;
         }
-        const host = ta.closest('#firstmessage_div') || ta.parentElement;
-        if (!host || !host.parentElement) return;
-
         let box = old;
         if (!box || !box.isConnected) {
             box = document.createElement('div');
             box.id = 'mf-create-preview';
             box.className = 'mf-create-preview';
+            inlineSig = '';
             box.innerHTML = '<div class="mf-cp-head">'
                 + '<span class="mf-cp-title">实时预览</span>'
-                + '<span class="mf-cp-tip">角色描述 / 开场白里的 HTML、CSS 会整段在这里渲染</span>'
+                + '<span class="mf-cp-tip">上面写 HTML / CSS，这里跟着变</span>'
                 + '</div>'
-                + '<iframe id="mf-inline-frame" class="mf-inline-frame" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals" title="内嵌预览"></iframe>';
+                + '<div class="mf-cp-body"><iframe id="mf-inline-frame" class="mf-inline-frame" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals" title="内嵌预览"></iframe></div>';
             const frame = box.querySelector('iframe');
             if (frame) {
-                frame.addEventListener('load', () => renderInline());
+                frame.addEventListener('load', () => renderInline(true));
                 try { frame.srcdoc = BASE_HTML; } catch { /* 忽略 */ }
             }
         }
-        if (box.previousElementSibling !== host) host.parentElement.insertBefore(box, host.nextSibling);
+        if (box.parentElement !== host || host.lastElementChild !== box) host.appendChild(box);
+        box.style.display = 'flex';
+        renderInline();
     }
 
     // 「API 连接」抽屉：左上角补一个返回键，回主页面
@@ -2564,20 +2620,13 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (el && el.textContent.trim() !== text) el.textContent = text;
         }
 
-        translateExt();
-        ensureCreateActions();
-        ensureCreateRightCol();
-        ensureAdvBack();
-        paintWorldMarks();
-        ensureWelcomeHead();
-        ensureBgBack();
-        ensureCharBarLabels();
-        ensureCharBarLayout();
-        ensureApiBack();
-        ensureExtHead();
-        ensureCreatePreview();
-        ensureRenameRow();
-        syncCreatePageFlag();
+        // 每个模块各自 try：任何一个出错都不许拖住后面的（实时预览就在这串里）
+        const steps = [translateExt, ensureCreateActions, ensureCreateRightCol, ensureAdvBack, paintWorldMarks,
+            ensureWelcomeHead, ensureBgBack, ensureCharBarLabels, ensureCharBarLayout, ensureApiBack,
+            ensureExtHead, ensureCreatePreview, ensureRenameRow, syncCreatePageFlag];
+        for (const step of steps) {
+            try { step(); } catch (err) { console.warn('[willbedark] step failed', step && step.name, err); }
+        }
 
         // 面具的「创建」按钮：去掉左边的问号图标，只留文字，并改名为「新建面具」
         const createBtn = document.getElementById('create_dummy_persona');
@@ -2596,7 +2645,200 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }
 
+    // 生成回复时：把酒馆原生「停止」按钮盖在发送键的位置；不在生成时它完全不存在
+    let mfStopRect = null;
+    function resetStopOverlay(stop) {
+        stop.style.position = ''; stop.style.left = ''; stop.style.top = '';
+        stop.style.width = ''; stop.style.height = ''; stop.style.margin = '';
+        stop.style.padding = ''; stop.style.borderRadius = ''; stop.style.zIndex = '';
+    }
+    // 聊天区的消息也要能跑 HTML：把卡片里那段 HTML 直接当页面渲染，而不是当文字show出来
+    function rerunScripts(root) {
+        root.querySelectorAll('script').forEach((old) => {
+            const s = document.createElement('script');
+            for (const a of Array.from(old.attributes)) s.setAttribute(a.name, a.value);
+            s.textContent = old.textContent || '';
+            old.replaceWith(s);
+        });
+    }
+    function paintChatHtml() {
+        const c = stCtx();
+        if (!c || !Array.isArray(c.chat)) return;
+        document.querySelectorAll('#chat .mes').forEach((el) => {
+            const idx = Number(el.getAttribute('mesid'));
+            if (!Number.isFinite(idx)) return;
+            const m = c.chat[idx];
+            if (!m || typeof m.mes !== 'string' || !m.mes) return;
+            const src = prep(m.mes);
+            if (!hasHtml(src)) return;
+            const t = el.querySelector('.mes_text');
+            if (!t) return;
+            const sig = `${src.length}|${src.slice(0, 60)}`;
+            if (el.dataset.mfHtml === sig) return;
+            t.innerHTML = src;
+            rerunScripts(t);
+            el.dataset.mfHtml = sig;
+            el.classList.add('mf-html-mes');
+        });
+    }
+
+    function syncStopOverlay() {
+        if (!document.body.classList.contains('mufy-mobile')) return;
+        const send = document.getElementById('send_but');
+        const stop = document.getElementById('mes_stop');
+        if (!send || !stop) return;
+        const sr = send.getBoundingClientRect();
+        const sendVisible = send.offsetParent !== null && sr.width > 4
+            && getComputedStyle(send).display !== 'none';
+        if (sendVisible) mfStopRect = { left: sr.left, top: sr.top, width: sr.width, height: sr.height };
+        // 只有「发送键消失 + 停止键出现」= 正在生成，这时才让停止键顶到发送键的位置
+        const stopVisible = stop.offsetParent !== null
+            && getComputedStyle(stop).display !== 'none'
+            && stop.getBoundingClientRect().width > 4;
+        if (stopVisible && !sendVisible && mfStopRect) {
+            const r = mfStopRect;
+            Object.assign(stop.style, {
+                position: 'fixed', left: `${r.left}px`, top: `${r.top}px`,
+                width: `${r.width}px`, height: `${r.height}px`,
+                margin: '0', padding: '0', borderRadius: '50%', zIndex: '61',
+            });
+        } else {
+            resetStopOverlay(stop);
+        }
+    }
+
+    /* ---------- 小剧场：存在角色卡 data.extensions 里，只给人看，不进提示词、不占楼层 ---------- */
+    const THEATER_KEY = 'willbedark_theater';
+
+    function theaterOf(ch) {
+        try {
+            return (ch && ch.data && ch.data.extensions && ch.data.extensions[THEATER_KEY]) || '';
+        } catch {
+            return '';
+        }
+    }
+
+    function theaterByAvatar(avatar) {
+        const c = stCtx();
+        if (!c || !Array.isArray(c.characters) || !avatar) return '';
+        const hit = c.characters.find(x => x && x.avatar === avatar);
+        return theaterOf(hit);
+    }
+
+    function theaterCurrent() {
+        const c = stCtx();
+        if (!c || !Array.isArray(c.characters)) return '';
+        return theaterOf(c.characters[c.characterId]);
+    }
+
+    // 编辑页：描述下面那块「小剧场」输入框
+    function ensureTheaterField() {
+        const host = document.getElementById('descriptionWrapper');
+        if (!host) return;
+        let wrap = document.getElementById('mf-theater-wrap');
+        if (!wrap || !wrap.isConnected) {
+            wrap = document.createElement('div');
+            wrap.id = 'mf-theater-wrap';
+            wrap.className = 'mf-theater-wrap flex-container flexFlowColumn flex1';
+            wrap.innerHTML = '<div class="title_restorable"><div class="flex-container alignitemscenter">'
+                + '<span class="mdhotkey_location">小剧场</span>'
+                + '</div></div>'
+                + '<textarea id="mf_theater_textarea" class="mdHotkeys" placeholder="放只给玩家看的 HTML：不发给 AI、不算楼层，聊天时显示在开场白上方"></textarea>'
+                + '<div class="mf-theater-note">只展示给玩家 · 不进提示词 · 不占楼层</div>';
+            host.appendChild(wrap);
+        }
+        const ta = wrap.querySelector('#mf_theater_textarea');
+        // 只有名字对得上已存在的角色才回填，避免新建页面串到上一张卡的小剧场
+        const nameEl = document.getElementById('character_name_pole');
+        const typed = nameEl && nameEl.value ? String(nameEl.value).trim() : '';
+        let avatar = '';
+        const c = stCtx();
+        if (typed && c && Array.isArray(c.characters)) {
+            const hit = c.characters.find(x => x && x.name === typed);
+            if (hit) avatar = hit.avatar || '';
+        }
+        if (ta && wrap.dataset.for !== avatar) {
+            wrap.dataset.for = avatar;
+            ta.value = avatar ? theaterByAvatar(avatar) : '';
+        }
+    }
+
+    async function saveTheater() {
+        const ta = document.getElementById('mf_theater_textarea');
+        if (!ta) return;
+        const nameEl = document.getElementById('character_name_pole');
+        const typed = nameEl && nameEl.value ? String(nameEl.value).trim() : '';
+        const resolve = () => {
+            const c = stCtx();
+            if (typed && c && Array.isArray(c.characters)) {
+                const hit = c.characters.find(x => x && x.name === typed);
+                if (hit && hit.avatar) return hit.avatar;
+            }
+            return editAvatar() || '';
+        };
+        const post = async (avatar) => {
+            try {
+                const r = await fetch('/api/characters/merge-attributes', {
+                    method: 'POST',
+                    headers: await mfHeaders(),
+                    body: JSON.stringify({
+                        avatar,
+                        data: { extensions: { [THEATER_KEY]: ta.value || '' } },
+                    }),
+                });
+                if (!r.ok) return false;
+                // 服务端已写盘，顺手把内存里的角色对象也更新，聊天页立刻能看到
+                const c = stCtx();
+                if (c && Array.isArray(c.characters)) {
+                    const hit = c.characters.find(x => x && x.avatar === avatar);
+                    if (hit) {
+                        hit.data = hit.data || {};
+                        hit.data.extensions = hit.data.extensions || {};
+                        hit.data.extensions[THEATER_KEY] = ta.value || '';
+                    }
+                }
+                return true;
+            } catch {
+                return false;
+            }
+        };
+        // 新建时角色是刚写盘的，列表可能还没刷新，重试几次再放弃
+        for (let i = 0; i < 4; i++) {
+            const avatar = resolve();
+            if (avatar && await post(avatar)) return;
+            await new Promise(r => setTimeout(r, 700));
+        }
+    }
+
+    // 聊天页：把这段 HTML 摆在第一条消息（开场白）前面，不作为楼层存在
+    function renderTheaterInChat() {
+        const chat = document.getElementById('chat');
+        if (!chat) return;
+        const html = prep(theaterCurrent());
+        let box = document.getElementById('mf-theater-block');
+        if (!html) {
+            if (box) box.remove();
+            return;
+        }
+        if (!box || !box.isConnected) {
+            box = document.createElement('div');
+            box.id = 'mf-theater-block';
+            box.className = 'mf-theater-block';
+            box.dataset.mfHtml = '';
+        }
+        const sig = `${html.length}|${html.slice(0, 60)}`;
+        if (chat.firstElementChild !== box) chat.insertBefore(box, chat.firstChild);
+        if (box.dataset.mfHtml !== sig) {
+            box.innerHTML = html;
+            rerunScripts(box);
+            box.dataset.mfHtml = sig;
+        }
+    }
+
     function boot() {
+        // 万一上次被打断停在遮罩态，进页先解除，绝不让角色面板整块消失
+        document.body.classList.remove('mf-creating');
+        document.body.classList.remove('mf-dock-open');
         // v0.9.9：面板里第二排的三个勾选撤掉了，这三项固定开启
         state.skin = true;
         state.layout = true;
@@ -2644,6 +2886,21 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         ensureGridAvatars();
         // 弹窗开/关要立刻反映到底部导航上，别等 2.5 秒那一轮
         setInterval(syncModalState, 400);
+        // 生成中：停止键顶上发送键的位置
+        setInterval(syncStopOverlay, 250);
+        // 聊天消息里的 HTML 要真的渲染出来，而不是显示成源码
+        paintChatHtml();
+        setInterval(paintChatHtml, 600);
+        const mfChat = document.getElementById('chat');
+        if (mfChat && !mfChat.dataset.mfHtmlWatch) {
+            mfChat.dataset.mfHtmlWatch = '1';
+            new MutationObserver(() => paintChatHtml())
+                .observe(mfChat, { childList: true, subtree: true });
+        }
+        // 小剧场：编辑页挂字段、聊天页挂在开场白上方
+        renderTheaterInChat();
+        setInterval(renderTheaterInChat, 800);
+        setInterval(ensureTheaterField, 600);
         // 换了聊天 / 换了角色，就把那一份自己的预览面板状态取出来
         setInterval(syncScope, 700);
         let rt = null;
