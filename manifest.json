@@ -6,18 +6,6 @@
   "js": "index.js",
   "css": "style.css",
   "author": "doubao",
-  "version": "0.9.3",
+  "version": "0.9.6",
   "description": "willbedark 外观：手机端五按钮整页导航（主页/消息/＋/扩展/我的）常驻可返回、消息页列出全部聊天存档、桌面左图标栏 + 右角色资料栏、深色皮肤；角色卡编辑时实时渲染 HTML / CSS。"
 }
-
-
-
-
-
-
-
-
-
-
-
-

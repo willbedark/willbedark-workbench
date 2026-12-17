@@ -1662,3 +1662,150 @@ body.mufy-mobile.mufy-modal-open #mufy-bnav {
     justify-content: flex-start;
     margin: 0 !important;
 }
+
+/* ===== v0.9.4 =====
+   1. 创建页顶部一排固定四个按钮：世界书 · 收藏 · 高级定义 · 更多…
+      「创建角色」独占下一排整行。 */
+.mf-create-actions {
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+    align-items: stretch !important;
+}
+.mf-create-actions .mf-ca-world,
+.mf-create-actions .mf-ca-fav,
+.mf-create-actions .mf-ca-adv,
+.mf-create-actions .mf-ca-more {
+    flex: 1 1 0 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    padding: 0 6px !important;
+    justify-content: center;
+}
+.mf-create-actions .mf-ca-more {
+    padding: 0 14px 0 6px !important;
+}
+.mf-create-actions .mf-ca-more select {
+    font-size: 11px !important;
+    max-width: 100% !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mf-create-actions .mf-ca-world .mf-ca-label,
+.mf-create-actions .mf-ca-fav .mf-ca-label,
+.mf-create-actions .mf-ca-adv .mf-ca-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mf-create-actions .mf-ca-create {
+    flex: 0 0 100% !important;
+    margin-top: 5px !important;
+}
+
+/* 2. 手机端：命名 / 标签 / 创作者注释 排到头像下面，三排，压在角色描述上面 */
+#mf-under-avatar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    margin: 10px 0 6px;
+}
+#mf-under-avatar > * {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+}
+#mf-under-avatar #character_name_pole,
+#mf-under-avatar #tags_textarea,
+#mf-under-avatar textarea,
+#mf-under-avatar input {
+    width: 100% !important;
+    box-sizing: border-box;
+}
+body.mufy-mobile #avatar_div {
+    flex-wrap: nowrap !important;
+}
+body.mufy-mobile #mf-right-col.mf-col-icons {
+    flex: 0 1 auto !important;
+}
+body.mufy-mobile #mf-right-col.mf-col-icons .form_create_bottom_buttons_block {
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* 3. 用户人设面具页：只当列表用，点某个面具才进详情（详情带返回） */
+#PersonaManagement .persona_management_right_column {
+    display: none !important;
+}
+body.mf-persona-detail #PersonaManagement .persona_management_left_column {
+    display: none !important;
+}
+body.mf-persona-detail #PersonaManagement .persona_management_right_column {
+    display: block !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+}
+#mf-persona-back {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    margin: 2px 0 12px;
+    width: fit-content;
+    border-radius: 9px;
+    background: #1f1f29;
+    border: 1px solid rgba(255, 255, 255, .10);
+    color: #cfcfdd;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+}
+#mf-persona-back:hover {
+    background: #2b2b38;
+    color: #fff;
+}
+#mf-persona-back .mf-pb-arrow {
+    font-size: 16px;
+    line-height: 1;
+}
+
+/* ===== v0.9.5 =====
+   4. 底部导航「扩展程序」用酒馆自己的扩展图标（fa-solid fa-cubes） */
+#mufy-bnav .mf-bn-item .mf-bn-fa {
+    display: block;
+    font-size: 18px;
+    line-height: 1;
+}
+
+/* 5. 手机端整页覆盖：默认藏掉酒馆的背景层，只有用户真的选了一张背景图才放它出来 */
+body.mufy-mobile #bg1,
+body.mufy-mobile #bg_custom,
+body.mufy-mobile .bg_custom {
+    display: none !important;
+}
+body.mufy-mobile {
+    background: #0f0f14 !important;
+    background-image: none !important;
+}
+body.mufy-mobile #sheld,
+body.mufy-mobile #top-bar,
+body.mufy-mobile #chat {
+    background: transparent !important;
+    background-image: none !important;
+}
+/* 背景图自己选过（不是默认透明图）才显示，此时 body 让位给那张图 */
+body.mufy-mobile.mufy-bg-on #bg1 {
+    display: block !important;
+}
+body.mufy-mobile.mufy-bg-on {
+    background: transparent !important;
+}
+
+/* 6. 主页面「背景」快捷按钮：跟旁边的扩展程序同款，图标＋文字 */
+.mf-home-bg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}

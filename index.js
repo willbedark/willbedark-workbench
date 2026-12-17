@@ -427,6 +427,42 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         if (anchor.parentElement) anchor.parentElement.insertBefore(row, anchor.nextSibling);
     }
 
+    /* ---------- 主页面：在「扩展程序」右边补一个同款「背景」快捷按钮 ---------- */
+    function ensureHomeBackgroundBtn() {
+        if (document.getElementById('mf-home-bg-btn')) return;
+        const match = (el) => {
+            const t = (el.textContent || '').trim();
+            return t === '扩展程序' || t === 'Extensions' || t === '扩展';
+        };
+        const pool = document.querySelectorAll('#chat .menu_button, #chat .custom-flex-container > *, #chat a, #chat button');
+        let anchor = null;
+        for (const el of pool) {
+            if (el.id === 'mf-home-bg-btn') continue;
+            if (match(el)) { anchor = el; break; }
+        }
+        const homeMore = document.getElementById('mufy-home-more');
+        if ((!anchor || !anchor.parentElement) && !homeMore) return;
+        const tag = anchor && anchor.tagName === 'A' ? 'a' : 'button';
+        const btn = document.createElement(tag);
+        btn.id = 'mf-home-bg-btn';
+        btn.className = (anchor ? (anchor.className || 'menu_button menu_button_icon') : 'menu_button menu_button_icon') + ' mf-home-bg-btn';
+        btn.title = '背景';
+        btn.innerHTML = '<i class="fa-solid fa-image"></i><span>背景</span>';
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            armBackgroundPicker();
+            openDrawerById('backgrounds-button', true);
+            syncBnav();
+            setTimeout(syncBackground, 900);
+        });
+        if (anchor && anchor.parentElement && anchor.parentElement.contains(anchor)) {
+            anchor.parentElement.insertBefore(btn, anchor.nextSibling);
+        } else if (homeMore) {
+            homeMore.appendChild(btn);
+        }
+    }
+
     /* ---------- 临时气泡：发了消息就先垫一个 char 气泡，刷新即消失（mufy 那套） ---------- */
 
     const TEMP_ID = 'mufy-temp';
@@ -931,7 +967,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         home: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"></path><circle cx="12" cy="12" r="10"></circle></svg>',
         chats: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path><path d="M8 12h.01"></path><path d="M12 12h.01"></path><path d="M16 12h.01"></path></svg>',
         create: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 12h8"></path><path d="M12 8v8"></path></svg>',
-        ext: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m4.93 4.93 4.24 4.24"></path><path d="m14.83 9.17 4.24-4.24"></path><path d="m14.83 14.83 4.24 4.24"></path><path d="m9.17 14.83-4.24 4.24"></path><circle cx="12" cy="12" r="4"></circle></svg>',
+        ext: '<i class="fa-solid fa-cubes mf-bn-fa"></i>',
         me: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20a6 6 0 0 0-12 0"></path><circle cx="12" cy="10" r="4"></circle><circle cx="12" cy="12" r="10"></circle></svg>',
     };
 
@@ -1050,6 +1086,31 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }
 
+    // 存档名在 /api/chats/recent 里是「带 .jsonl 的 file_name」，而酒馆内部
+    // （characters[].chat、openCharacterChat）只认「不带后缀的 file_id」。
+    // 带后缀喂进去，服务端会再拼一次 .jsonl，读不到旧档；ST 发现聊天是空的
+    // 就把开场白写进新文件，于是「点进旧聊天 → 退出来多一条新聊天」。
+    function normChatFile(name) {
+        return String(name == null ? '' : name).trim().replace(/(?:\.jsonl)+$/i, '');
+    }
+
+    // 打开前先确认存档真的在，缺失就中止：宁可点不动，也不能让酒馆悄悄新建一条
+    async function chatFileExists(avatar, file) {
+        try {
+            const ctx = stCtx();
+            if (!ctx || !avatar || !file) return false;
+            const res = await fetch('/api/chats/get', {
+                method: 'POST',
+                headers: ctx.getRequestHeaders(),
+                body: JSON.stringify({ ch_name: '', file_name: file, avatar_url: avatar }),
+                cache: 'no-cache',
+            });
+            if (!res.ok) return true;
+            const data = await res.json();
+            return Array.isArray(data) && data.length > 0;
+        } catch { return true; }
+    }
+
     function buildChatsPage() {
         let page = document.getElementById(CHATS_ID);
         if (page) return page;
@@ -1063,7 +1124,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (!it) return;
             const ctx = stCtx();
             if (!ctx) return;
-            const file = it.dataset.file;
+            const file = normChatFile(it.dataset.file);
             const group = it.dataset.group;
             const avatar = it.dataset.avatar || '';
             closeChatsPage();
@@ -1076,11 +1137,15 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                     if (idx >= 0 && file) {
                         // 按酒馆欢迎页「最近聊天」的同款顺序来，避免多建一条空存档：
                         // 1) 先 unshallow，把角色卡数据拉全（否则 character.chat 会被服务端值覆盖成空）
-                        // 2) 再把目标存档名写进角色身上
+                        // 2) 再把目标存档名写进角色身上（必须是不带 .jsonl 的 file_id）
                         // 3) 选中角色（此时 getChat 读到的就是目标存档，不会触发新建）
                         // 4) 最后确认当前存档就是目标，不一致才补一次 openCharacterChat
                         (async () => {
                             try {
+                                if (!await chatFileExists(avatar, file)) {
+                                    console.warn('[willbedark 工作台] 存档文件不存在，已取消打开：' + file);
+                                    return;
+                                }
                                 if (ctx.unshallowCharacter) await ctx.unshallowCharacter(idx);
                                 const c = (ctx.characters || [])[idx];
                                 if (c) c.chat = file;
@@ -1124,7 +1189,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             const ch = chars.find(x => x.avatar === c.avatar);
             const gp = groups.find(x => String(x.id) === String(c.group));
             const name = (ch && ch.name) || (gp && gp.name) || '未知角色';
-            const rawName = String(c.file_name || '').replace('.jsonl', '');
+            const rawName = normChatFile(c.file_id || c.file_name || '');
             let fileName = rawName;
             if (name && rawName.startsWith(name + ' - ')) fileName = rawName.slice(name.length + 3);
             const m = fileName.match(/(\d{4})-(\d{2})-(\d{2})@(\d{2})h(\d{2})m/);
@@ -1137,7 +1202,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 : escText(name.slice(0, 1));
             const count = Number(c.mes);
             const preview = Number.isFinite(count) && count >= 0 ? count + ' 条消息' : '';
-            return '<div class="mf-chat-item" data-file="' + escText(c.file_name || '') + '" data-group="' + escText(c.group || '') + '" data-avatar="' + escText(c.avatar || '') + '">'
+            const chatId = normChatFile(c.file_id || c.file_name || '');
+            return '<div class="mf-chat-item" data-file="' + escText(chatId) + '" data-group="' + escText(c.group || '') + '" data-avatar="' + escText(c.avatar || '') + '">'
                 + '<div class="mf-chat-ava">' + ava + '</div>'
                 + '<div class="mf-chat-body"><div class="mf-chat-top"><strong>' + escText(name) + '</strong><small>' + date + '</small></div>'
                 + '<div class="mf-chat-name">' + escText(fileName) + '</div>'
@@ -1201,9 +1267,10 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                     closeChatsPage();
                     openDrawerById('extensions-settings-button', true);
                 } else if (k === 'me') {
-                    // 5号＝用户设定管理（Persona Management）
+                    // 5号＝用户设定管理（Persona Management）：默认停在面具列表
                     setNavActive('me');
                     closeChatsPage();
+                    setPersonaView('list');
                     openDrawerById('persona-management-button', true);
                 }
             });
@@ -1297,8 +1364,33 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         document.body.classList.toggle('mufy-modal-open', on);
     }
 
+    // 手机端背景：默认不吃酒馆的背景层（那层就是 #bg1）。
+    // 只有用户真的在「背景」抽屉里换了一张图之后，才把这层放出来显示。
+    let bgArmed = false;
+    let bgSnap = '';
+    function armBackgroundPicker() {
+        const bg = document.getElementById('bg1');
+        bgSnap = bg ? (bg.style.backgroundImage || '') : '';
+        bgArmed = true;
+    }
+    function syncBackground() {
+        const bg = document.getElementById('bg1');
+        if (!bg) return;
+        const raw = (bg.style.backgroundImage || '').trim();
+        const hasImage = !!raw && raw !== 'none' && !/__transparent\.png/i.test(raw);
+        if (bgArmed && raw !== bgSnap) {
+            bgArmed = false;
+            bgSnap = raw;
+            document.body.classList.toggle('mufy-bg-on', hasImage);
+        }
+        if (document.body.classList.contains('mufy-bg-on') && !hasImage) {
+            document.body.classList.remove('mufy-bg-on');
+        }
+    }
+
     function syncMobile() {
         const mobile = !!state.layout && isMobile();
+        syncBackground();
         document.body.classList.toggle('mufy-mobile', mobile);
         if (mobile) {
             buildMobileBar();
@@ -1843,6 +1935,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     };
 
     // 头像右边一列：图标行 → 为这个角色命名 → 标签 → 创作者注释
+    // 手机端宽度不够，改成：头像 + 图标行，命名/标签/创作者注释 在头像下方竖着三排，
+    // 正好落在「角色描述」上面。
     function ensureCreateRightCol() {
         const avatarDiv = document.getElementById('avatar_div');
         const avatarCtl = document.getElementById('avatar_controls');
@@ -1861,9 +1955,27 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
         const icons = avatarCtl.querySelector('.form_create_bottom_buttons_block');
         if (icons && icons.parentElement !== col) col.appendChild(icons);
-        if (nameDiv.parentElement !== col) col.appendChild(nameDiv);
-        if (tagsDiv.parentElement !== col) col.appendChild(tagsDiv);
-        if (notes.parentElement !== col) col.appendChild(notes);
+
+        const mobile = isMobile();
+        let under = document.getElementById('mf-under-avatar');
+        if (mobile) {
+            if (!under || !under.isConnected) {
+                under = document.createElement('div');
+                under.id = 'mf-under-avatar';
+                under.className = 'mf-under-avatar';
+                avatarDiv.parentElement.insertBefore(under, avatarDiv.nextSibling);
+            }
+            [nameDiv, tagsDiv, notes].forEach((el) => {
+                if (el.parentElement !== under) under.appendChild(el);
+            });
+            col.classList.add('mf-col-icons');
+        } else {
+            [nameDiv, tagsDiv, notes].forEach((el) => {
+                if (el.parentElement !== col) col.appendChild(el);
+            });
+            col.classList.remove('mf-col-icons');
+            if (under && under.isConnected) under.remove();
+        }
     }
 
     // 角色卡创建页：上面一排按钮改成「世界书 · 收藏 · 高级定义 · 创建角色」图标+文字圆角块，
@@ -1934,6 +2046,47 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }
 
+    // ---------- 用户人设面具页：列表 / 详情 两级 ----------
+    let personaView = 'list';
+    let personaBound = false;
+
+    function setPersonaView(view) {
+        personaView = view === 'detail' ? 'detail' : 'list';
+        document.body.classList.toggle('mf-persona-detail', personaView === 'detail');
+        if (personaView === 'detail') ensurePersonaBack();
+    }
+
+    function ensurePersonaBack() {
+        const right = document.querySelector('#PersonaManagement .persona_management_right_column');
+        if (!right) return;
+        let bar = document.getElementById('mf-persona-back');
+        if (!bar || !bar.isConnected) {
+            bar = document.createElement('div');
+            bar.id = 'mf-persona-back';
+            bar.className = 'mf-persona-back';
+            bar.innerHTML = '<span class="mf-pb-arrow">‹</span><span>返回面具列表</span>';
+            bar.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setPersonaView('list');
+            });
+            right.insertBefore(bar, right.firstChild);
+        }
+    }
+
+    function bindPersonaList() {
+        if (personaBound) return;
+        personaBound = true;
+        // 面具页只当列表用：点某个面具才进详情（酒馆自己会把该面具数据填进右栏）
+        document.addEventListener('click', (e) => {
+            const t = e.target;
+            if (!t || typeof t.closest !== 'function') return;
+            if (!t.closest('#PersonaManagement')) return;
+            if (t.closest('.avatar_upload') || t.closest('#avatar_upload_file')) return;
+            if (t.closest('#user_avatar_block .avatar-container')) setPersonaView('detail');
+            if (t.closest('#create_dummy_persona')) setTimeout(() => setPersonaView('detail'), 500);
+        }, true);
+    }
+
     function localizeUi() {
         for (const [sel, text] of Object.entries(TEXT_MAP)) {            const el = document.querySelector(sel);
             if (el && el.textContent.trim() !== text) el.textContent = text;
@@ -1969,12 +2122,14 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         syncLayout();
         syncMsgActions();
         guardWorldSave();
+        bindPersonaList();
         watchMessages();
         localizeUi();
         setInterval(localizeUi, 2000);
         if (state.open) openPanel();
         syncChatCss();
         setTimeout(ensureHomeMore, 400);
+        setTimeout(ensureHomeBackgroundBtn, 500);
         // 版式模式下：资料栏随角色/会话变化刷新，图标栏高亮跟着抽屉状态
         setInterval(() => {
             if (!state.layout) return;
@@ -1986,6 +2141,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             refreshProfile();
             refreshMobileBar();
             ensureHomeMore();
+            ensureHomeBackgroundBtn();
+            syncBackground();
             if (document.body.classList.contains('mufy-mobile')) syncBnav();
         }, 2500);
         // 弹窗开/关要立刻反映到底部导航上，别等 2.5 秒那一轮
