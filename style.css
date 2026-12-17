@@ -7,8 +7,8 @@
     position: fixed;
     left: 28px;
     top: 76px;
-    width: min(620px, 46vw);
-    height: 66vh;
+    width: min(560px, 42vw);
+    height: 58vh;
     min-width: 280px;
     min-height: 260px;
     display: none;
@@ -1456,12 +1456,13 @@ body.mufy-mobile #mufy-msgpanel .mf-mm-item span {
 
 /* ===== v0.8.2：手机端实时预览铺满可用区域，避免 HTML 卡片被裁 ===== */
 body.mufy-mobile #mufy-preview-panel {
-    left: 6px !important;
-    right: 6px !important;
+    left: 10px !important;
+    right: 10px !important;
     width: auto !important;
-    top: 58px !important;
-    height: calc(100dvh - 132px) !important;
-    max-height: calc(100dvh - 132px) !important;
+    top: 80px !important;
+    height: 62vh !important;
+    height: 62dvh !important;
+    max-height: calc(100dvh - 190px) !important;
     /* 必须高过底部导航(99999)，否则右下角缩放手柄会被导航盖住点不到 */
     z-index: 100000 !important;
 }
@@ -1809,3 +1810,86 @@ body.mufy-mobile.mufy-bg-on {
     align-items: center;
     gap: 6px;
 }
+
+/* ===== v0.9.7 =====
+   1. 创建页：两排按钮整体落到角色图片下面 */
+.mf-create-actions {
+    width: 100% !important;
+    margin: 6px 0 2px !important;
+}
+
+/* 2. 手机端角色图片放大到 2.5 倍（50px → 125px），还是圆的 */
+body.mufy-mobile #avatar_div > label.add_avatar,
+body.mufy-mobile #avatar_div #avatar_div_div {
+    width: 125px !important;
+    height: 125px !important;
+    flex: 0 0 125px !important;
+    margin: 0 0 6px !important;
+}
+body.mufy-mobile #avatar_div #avatar_load_preview {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover;
+    border-radius: 50% !important;
+}
+
+/* 3. 高级定义弹窗：标题居中，X 挪到最左边当返回 */
+#character_popup #character_popup_text {
+    display: flex !important;
+    justify-content: center !important;
+    text-align: center !important;
+    width: 100% !important;
+    box-sizing: border-box;
+    padding: 0 96px !important;
+}
+#character_popup #character_cross.mf-adv-back {
+    left: 10px !important;
+    right: auto !important;
+    top: 10px !important;
+    display: inline-flex !important;
+    align-items: center;
+    gap: 5px;
+    opacity: 1 !important;
+    font-size: 12px !important;
+    line-height: 1;
+    color: #cfcfdd;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: #1f1f29;
+    border: 1px solid rgba(255, 255, 255, .10);
+    white-space: nowrap;
+}
+#character_popup #character_cross.mf-adv-back:hover {
+    background: #2b2b38;
+    color: #fff;
+}
+#character_popup #character_cross.mf-adv-back .mf-adv-arrow {
+    font-size: 15px;
+    line-height: 1;
+}
+
+/* 4. 世界书列表：已启用的行，行尾贴一个「已启用」 */
+#mf-wi-marks {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
+    z-index: 3;
+    overflow: hidden;
+}
+#mf-wi-marks span {
+    position: absolute;
+    right: 8px;
+    height: 18px;
+    line-height: 18px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(124, 92, 255, .26);
+    color: #cbb9ff;
+    white-space: nowrap;
+}
+

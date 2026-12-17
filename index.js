@@ -526,11 +526,18 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
 
     /* ---------- 扩展程序面板里的设置块（酒馆不会自动给第三方扩展生成 UI） ---------- */
 
+    // 「willbedark 版本UI」这一个总开关，管着版式 / 消息小球 / 临时气泡 / 卡片 CSS 套进聊天
+    const UI_PACK_FLAGS = ['layout', 'msgActions', 'tempBubble', 'applyToChat'];
+    function uiPackOn() {
+        return UI_PACK_FLAGS.some(f => !!state[f]);
+    }
+
     function syncSettingsUi() {
         const block = document.getElementById('mufy-settings-block');
         if (!block) return;
         block.querySelectorAll('[data-mufy-flag]').forEach(cb => {
-            cb.checked = !!state[cb.dataset.mufyFlag];
+            const flag = cb.dataset.mufyFlag;
+            cb.checked = flag === 'uiPack' ? uiPackOn() : !!state[flag];
         });
     }
 
@@ -558,28 +565,16 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
 </div>
 <div class="inline-drawer-content">
   <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="uiPack">
+    <span>勾选开启 willbedark 版本UI</span>
+  </label>
+  <label class="checkbox_label">
     <input type="checkbox" data-mufy-flag="skin">
     <span>willbedark 皮肤（近黑底 + 紫色高亮）</span>
   </label>
   <label class="checkbox_label">
-    <input type="checkbox" data-mufy-flag="layout">
-    <span>willbedark 版式（左侧图标栏 + 右侧角色资料栏）</span>
-  </label>
-  <label class="checkbox_label">
-    <input type="checkbox" data-mufy-flag="msgActions">
-    <span>消息按钮收成小球（点开才横排展开）</span>
-  </label>
-  <label class="checkbox_label">
-    <input type="checkbox" data-mufy-flag="tempBubble">
-    <span>发出消息后垫一个临时角色气泡（刷新消失）</span>
-  </label>
-  <label class="checkbox_label">
     <input type="checkbox" data-mufy-flag="autoOpen">
     <span>打开角色编辑时自动弹出实时预览</span>
-  </label>
-  <label class="checkbox_label">
-    <input type="checkbox" data-mufy-flag="applyToChat">
-    <span>把卡片里的 CSS 实时套到聊天界面</span>
   </label>
   <div class="flex-container" style="gap:6px;flex-wrap:wrap;margin:8px 0;">
     <div class="menu_button menu_button_icon" data-mufy-act="open" style="width:auto;">
@@ -611,6 +606,16 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             const cb = e.target.closest('[data-mufy-flag]');
             if (!cb) return;
             const flag = cb.dataset.mufyFlag;
+            if (flag === 'uiPack') {
+                // 一个总开关：版式 / 消息小球 / 临时气泡 / 卡片 CSS 一起开关
+                UI_PACK_FLAGS.forEach(f => { state[f] = cb.checked; });
+                save();
+                syncLayout();
+                syncMsgActions();
+                syncChatCss();
+                syncPanelFlags();
+                return;
+            }
             state[flag] = cb.checked;
             save();
             if (flag === 'skin') syncSkin();
@@ -1963,6 +1968,12 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 under = document.createElement('div');
                 under.id = 'mf-under-avatar';
                 under.className = 'mf-under-avatar';
+            }
+            // 顺序：头像 → 两排按钮 → 命名/标签/创作者注释
+            const bar = document.getElementById('mf-create-actions');
+            if (bar && bar.parentElement === avatarDiv.parentElement) {
+                if (under.previousElementSibling !== bar) avatarDiv.parentElement.insertBefore(under, bar.nextSibling);
+            } else if (under.previousElementSibling !== avatarDiv) {
                 avatarDiv.parentElement.insertBefore(under, avatarDiv.nextSibling);
             }
             [nameDiv, tagsDiv, notes].forEach((el) => {
@@ -1991,11 +2002,14 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         if (!world || !create || !anchor || !anchor.parentElement) return;
 
         let bar = document.getElementById('mf-create-actions');
-        if (!bar) {
+        if (!bar || !bar.isConnected) {
             bar = document.createElement('div');
             bar.id = 'mf-create-actions';
             bar.className = 'mf-create-actions';
-            anchor.parentElement.insertBefore(bar, anchor);
+        }
+        // 两排按钮整体挪到角色图片下面（avatar_div 之后），命名/标签/注释再往下
+        if (bar.parentElement !== anchor.parentElement || bar.previousElementSibling !== anchor) {
+            anchor.parentElement.insertBefore(bar, anchor.nextSibling);
         }
 
         const dress = (el, cls, text) => {
@@ -2087,6 +2101,52 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }, true);
     }
 
+    // 高级定义弹窗：标题居中，右上角那个 X 挪到最左边，做成「‹ 返回」
+    function ensureAdvBack() {
+        const cross = document.getElementById('character_cross');
+        if (!cross) return;
+        if (!cross.classList.contains('mf-adv-back')) {
+            cross.classList.remove('fa-circle-xmark', 'fa-solid', 'fa-regular');
+            cross.classList.add('mf-adv-back');
+            cross.innerHTML = '<span class="mf-adv-arrow fa-solid fa-chevron-left"></span><span>返回</span>';
+            cross.setAttribute('title', '返回到创建角色');
+        }
+    }
+
+    // 世界书列表：已经启用的那几行，在行尾贴上「已启用」
+    let wiMarksBound = false;
+    function paintWorldMarks() {
+        const sel = document.getElementById('world_info');
+        if (!sel || !sel.isConnected) return;
+        const host = sel.parentElement;
+        if (!host) return;
+        if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+        let box = document.getElementById('mf-wi-marks');
+        if (!box || !box.isConnected) {
+            box = document.createElement('div');
+            box.id = 'mf-wi-marks';
+            host.appendChild(box);
+        }
+        if (!wiMarksBound) {
+            wiMarksBound = true;
+            sel.addEventListener('scroll', paintWorldMarks);
+            sel.addEventListener('change', () => setTimeout(paintWorldMarks, 60));
+        }
+        box.innerHTML = '';
+        const base = sel.offsetTop;
+        const scroll = sel.scrollTop;
+        Array.from(sel.options).forEach((opt) => {
+            if (!opt.selected || !opt.value) return;
+            const rowTop = base + opt.offsetTop - scroll;
+            if (rowTop < base - 2 || rowTop > base + sel.clientHeight) return;
+            const tag = document.createElement('span');
+            tag.textContent = '已启用';
+            const h = opt.offsetHeight || 20;
+            tag.style.top = Math.round(rowTop + (h - 18) / 2) + 'px';
+            box.appendChild(tag);
+        });
+    }
+
     function localizeUi() {
         for (const [sel, text] of Object.entries(TEXT_MAP)) {            const el = document.querySelector(sel);
             if (el && el.textContent.trim() !== text) el.textContent = text;
@@ -2095,6 +2155,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         translateExt();
         ensureCreateActions();
         ensureCreateRightCol();
+        ensureAdvBack();
+        paintWorldMarks();
 
         // 面具的「创建」按钮：去掉左边的问号图标，只留文字，并改名为「新建面具」
         const createBtn = document.getElementById('create_dummy_persona');
