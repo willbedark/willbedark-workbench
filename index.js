@@ -1,0 +1,2016 @@
+'use strict';
+/**
+ * willbedark 工作台 —— 角色卡实时预览 + willbedark 皮肤
+ *
+ * 一、实时预览：在角色卡编辑界面里，不保存、不提交，边敲字边把卡片里的
+ *     HTML / <style> 渲染出来（预览跑在 sandbox iframe 里，卡片脚本不执行）。
+ * 二、willbedark 皮肤：把酒馆主界面换成 mufy 那种深色 + 紫色高亮的观感（可开关）。
+ */
+(function () {
+    const LS_KEY = 'mufy_workbench_v3';
+    const PANEL_ID = 'mufy-preview-panel';
+    const FAB_ID = 'mufy-fab';
+    const CHAT_CSS_ID = 'mufy-live-chat-css';
+    const DEBOUNCE = 120;
+
+    const FIELDS = [
+        { key: 'description', label: '角色描述', ids: ['description_textarea'] },
+        { key: 'personality', label: '性格', ids: ['personality_textarea'] },
+        { key: 'scenario', label: '场景', ids: ['scenario_pole', 'scenario_textarea'] },
+        { key: 'first', label: '开场白', ids: ['firstmessage_textarea', 'first_message_textarea'] },
+        { key: 'example', label: '示例对话', ids: ['mes_example_textarea', 'example_messages_textarea'] },
+        { key: 'notes', label: '作者备注', ids: ['creator_notes_textarea'] },
+        { key: 'version', label: '版本', ids: ['character_version_textarea'] },
+    ];
+    const NAME_IDS = ['character_name_pole', 'name_textbox', 'character_name'];
+
+    function safeParse(raw) {
+        try { return JSON.parse(raw) || {}; } catch { return {}; }
+    }
+
+    const state = Object.assign({
+        userCss: '',
+        applyToChat: false,
+        scopeCss: true,
+        showExamples: true,
+        autoOpen: true,
+        theme: 'dark',
+        mode: 'chat',
+        skin: false,
+        layout: true,
+        side: true,
+        msgActions: true,
+        tempBubble: true,
+        open: false,
+        rect: null,
+        // 每个「聊天」各自一份预览面板状态：开关 / 位置尺寸 / 对话-原始HTML / 明暗 / 自定义 CSS
+        scope: {},
+    }, safeParse(localStorage.getItem(LS_KEY)));
+
+    if (!state.scope || typeof state.scope !== 'object') state.scope = {};
+
+    let scopeKey = null;
+
+    // 当前这份「预览面板状态」的快照
+    function snapPanel() {
+        return {
+            open: !!state.open,
+            rect: state.rect ? { left: state.rect.left, top: state.rect.top, width: state.rect.width, height: state.rect.height } : null,
+            mode: state.mode,
+            theme: state.theme,
+            userCss: state.userCss || '',
+        };
+    }
+
+    // 把某个聊天的快照套回当前 state
+    function applySnap(s) {
+        const v = Object.assign({ open: state.open, rect: null, mode: 'chat', theme: state.theme, userCss: '' }, s || {});
+        state.open = !!v.open;
+        state.rect = v.rect || null;
+        state.mode = v.mode === 'raw' ? 'raw' : 'chat';
+        state.theme = v.theme === 'light' ? 'light' : 'dark';
+        state.userCss = v.userCss || '';
+    }
+
+    // 当前聊天的 key：有聊天存档就按存档分，没有就按角色分
+    function chatKey() {
+        const c = ctx();
+        if (!c) return 'none';
+        try {
+            const id = (c.getCurrentChatId && c.getCurrentChatId()) || '';
+            if (id) return 'c:' + id;
+            const chid = Number(c.characterId);
+            const ch = (chid >= 0 && Array.isArray(c.characters)) ? c.characters[chid] : null;
+            const av = (ch && (ch.avatar || ch.name)) || c.name2 || '';
+            return av ? 'a:' + av : 'none';
+        } catch {
+            return 'none';
+        }
+    }
+
+    function pruneScope() {
+        const keys = Object.keys(state.scope);
+        if (keys.length <= 60) return;
+        for (const k of keys.slice(0, keys.length - 60)) delete state.scope[k];
+    }
+
+    function save() {
+        if (scopeKey) state.scope[scopeKey] = snapPanel();
+        try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch { /* 忽略 */ }
+    }
+
+    function ctx() {
+        try { return globalThis.SillyTavern?.getContext?.() || null; } catch { return null; }
+    }
+
+    function firstEl(ids) {
+        for (const id of ids) {
+            const el = document.getElementById(id);
+            if (el) return el;
+        }
+        return null;
+    }
+
+    function readField(key) {
+        const f = FIELDS.find(x => x.key === key);
+        const el = f && firstEl(f.ids);
+        return el && typeof el.value === 'string' ? el.value : '';
+    }
+
+    function readName() {
+        const el = firstEl(NAME_IDS);
+        const typed = el && typeof el.value === 'string' ? el.value.trim() : '';
+        return typed || ctx()?.name2 || 'Char';
+    }
+
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function subst(text, char, user) {
+        return String(text == null ? '' : text)
+            .replace(/\{\{char\}\}/gi, esc(char))
+            .replace(/\{\{user\}\}/gi, esc(user))
+            .replace(/\{\{persona\}\}/gi, esc(user))
+            .replace(/\{\{original\}\}/gi, '');
+    }
+
+    function richText(text) {
+        return /<\/?[a-z][\s\S]*>/i.test(text) ? text : esc(text).replace(/\r?\n/g, '<br>');
+    }
+
+    function extractCss(text) {
+        if (!text) return '';
+        const out = [];
+        const re = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+        let m;
+        while ((m = re.exec(text))) out.push(m[1]);
+        return out.join('\n').trim();
+    }
+
+    function pickedCss() {
+        return FIELDS.map(f => extractCss(readField(f.key))).filter(Boolean).join('\n');
+    }
+
+    function hasHtml(text) {
+        return /<\/?[a-z][^>]*>/i.test(String(text || '').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ''));
+    }
+
+    function avatarSrc() {
+        const img = document.querySelector('#avatar_load_preview');
+        return img && img.getAttribute('src') ? img.src : '';
+    }
+
+    function buildChat(char, user) {
+        const first = readField('first');
+        const example = readField('example');
+        const desc = readField('description');
+        const rows = [];
+
+        const push = (who, text) => {
+            const body = richText(subst(text, char, user));
+            if (!body.trim()) return;
+            rows.push(`<div class="mfy-row ${who}"><div class="mfy-bubble">${body}</div></div>`);
+        };
+
+        if (first.trim()) push('them', first);
+
+        if (state.showExamples && example.trim()) {
+            const blocks = example.split(/<START>/i).filter(b => b.trim()).slice(0, 6);
+            for (const block of blocks) {
+                for (const line of block.split(/\r?\n/)) {
+                    const t = line.trim();
+                    if (!t) continue;
+                    if (/^\{\{user\}\}/i.test(t)) {
+                        push('me', t.replace(/^\{\{user\}\}\s*[:：]?\s*/i, ''));
+                    } else if (/^\{\{char\}\}/i.test(t)) {
+                        push('them', t.replace(/^\{\{char\}\}\s*[:：]?\s*/i, ''));
+                    } else {
+                        push('them', t);
+                    }
+                }
+            }
+        }
+
+        const descBlock = hasHtml(desc) ? `<div class="mfy-desc">${subst(desc, char, user)}</div>` : '';
+        const list = rows.length ? rows.join('') : '<div class="mfy-empty">还没有开场白，先在上面写两句试试</div>';
+
+        return `<div class="mfy-app">
+  <div class="mfy-head">
+    <div class="mfy-avatar">${avatarSrc() ? `<img src="${esc(avatarSrc())}" alt="">` : esc(char.slice(0, 1))}</div>
+    <div class="mfy-name">${esc(char)}</div>
+  </div>
+  ${descBlock}
+  <div class="mfy-chat">${list}</div>
+  <div class="mfy-input"><span>和 ${esc(char)} 说点什么…</span><div class="mfy-send">➤</div></div>
+</div>`;
+    }
+
+    function buildRaw(char, user) {
+        const desc = readField('description');
+        const first = readField('first');
+        if (!hasHtml(desc) && !hasHtml(first)) {
+            return '<div class="mfy-empty" style="padding:24px">这个角色卡里还没有可渲染的 HTML。<br>在「角色描述」或「开场白」里写 &lt;div&gt;、&lt;style&gt; 之类的标签，这里会立刻渲染。</div>';
+        }
+        return `<div class="mfy-raw">${hasHtml(desc) ? subst(desc, char, user) : ''}${hasHtml(first) ? subst(first, char, user) : ''}</div>`;
+    }
+
+    const BASE_CSS = `
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  --bg: #101016; --card: #1a1a23; --line: rgba(255,255,255,.08); --text: #eaeaf2;
+  --muted: #8b8b9e; --accent: #7c5cff;
+  background: var(--bg); color: var(--text);
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 14px; line-height: 1.65;
+  overflow-x: hidden;
+}
+body[data-mfy-theme="light"] {
+  --bg: #f5f6f9; --card: #ffffff; --line: #eceef3; --text: #20242e;
+  --muted: #9aa2b1; --accent: #6a4ff0;
+}
+#mf-stage { min-height: 100%; }
+.mfy-app { display: flex; flex-direction: column; height: auto; min-height: 100vh; }
+.mfy-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px;
+  background: var(--card); border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+.mfy-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--line);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  font-size: 14px; color: var(--muted); flex: 0 0 auto; }
+.mfy-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.mfy-name { font-weight: 600; font-size: 15px; }
+.mfy-desc { padding: 14px 18px; background: var(--card); font-size: 13px; line-height: 1.7;
+  color: var(--text); opacity: .86; border-bottom: 1px solid var(--line);
+  max-height: none; overflow: visible; flex: 0 0 auto;
+  word-break: break-word; overflow-wrap: anywhere; }
+.mfy-chat { flex: 0 0 auto; overflow: visible; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.mfy-row { display: flex; }
+.mfy-row.me { justify-content: flex-end; }
+.mfy-bubble { max-width: 82%; padding: 10px 14px; border-radius: 16px; font-size: 14px;
+  line-height: 1.66; word-break: break-word; overflow-wrap: anywhere;
+  border: 1px solid var(--line); }
+.mfy-row.them .mfy-bubble { background: var(--card); }
+.mfy-row.me .mfy-bubble { background: rgba(124,92,255,.22); border-color: rgba(124,92,255,.4); }
+.mfy-input { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 8px 12px 12px; padding: 10px 14px; background: var(--card); border-radius: 22px;
+  border: 1px solid var(--line); color: var(--muted); font-size: 13px; flex: 0 0 auto; }
+.mfy-send { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 11px; flex: 0 0 auto; }
+.mfy-empty { color: var(--muted); font-size: 13px; }
+.mfy-raw { padding: 16px 16px 48px; min-height: 100%; overflow: visible; }
+`;
+
+    const BASE_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>${BASE_CSS}</style>
+<style id="mf-card-css"></style>
+<style id="mf-fit-css">
+html[data-mfy-mode="raw"],
+html[data-mfy-mode="raw"] body {
+  height: auto !important;
+  min-height: 100% !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+html[data-mfy-mode="raw"] #mf-stage,
+html[data-mfy-mode="raw"] .mfy-raw {
+  height: auto !important;
+  min-height: 100% !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
+</style>
+</head><body data-mfy-theme="dark"><div id="mf-stage"></div></body></html>`;
+
+    function render() {
+        const el = document.getElementById(PANEL_ID);
+        if (!el) return;
+        const frame = el.querySelector('.mf-frame');
+        let doc = null;
+        try { doc = frame.contentDocument; } catch { /* 跨域保护 */ }
+        if (!doc) return;
+
+        const stage = doc.getElementById('mf-stage');
+        const cardCss = doc.getElementById('mf-card-css');
+        if (!stage || !cardCss) return;
+        doc.body.setAttribute('data-mfy-theme', state.theme);
+        // 原始 HTML 模式下放开高度锁：卡片里写死 100vh / height:100% / overflow:hidden 时，
+        // 也会被撑开成自然高度，让面板可以整体滚动看到卡片下半部分
+        doc.documentElement.setAttribute('data-mfy-mode', state.mode);
+
+        const char = readName();
+        const user = ctx()?.name1 || 'User';
+
+        cardCss.textContent = [pickedCss(), state.userCss].filter(Boolean).join('\n');
+
+        const scroller = stage.querySelector('.mfy-chat');
+        const keep = scroller ? scroller.scrollTop : 0;
+
+        stage.innerHTML = state.mode === 'raw' ? buildRaw(char, user) : buildChat(char, user);
+
+        const next = stage.querySelector('.mfy-chat');
+        if (next) next.scrollTop = keep;
+
+        const status = el.querySelector('.mf-status');
+        if (status) {
+            const cssLen = cardCss.textContent.trim().length;
+            status.textContent = `${state.mode === 'raw' ? 'HTML' : '对话'} · CSS ${cssLen} 字符 · ${char}`;
+        }
+    }
+
+    function syncChatCss() {
+        let styleEl = document.getElementById(CHAT_CSS_ID);
+        const body = [pickedCss(), state.userCss].filter(Boolean).join('\n');
+        if (!state.applyToChat || !body.trim()) {
+            if (styleEl) styleEl.remove();
+            return;
+        }
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = CHAT_CSS_ID;
+            document.head.appendChild(styleEl);
+        }
+        styleEl.textContent = state.scopeCss ? `@scope (#chat) {\n${body}\n}` : body;
+    }
+
+    function syncSkin() {
+        document.body.classList.toggle('mufy-skin', !!state.skin);
+    }
+
+    /* ---------- 消息按钮：收成一个小球，点开才横排展开（mufy 那种） ---------- */
+
+    function syncMsgActions() {
+        document.body.classList.toggle('mufy-msgactions', !!state.msgActions);
+        if (!state.msgActions) {
+            document.querySelectorAll('#chat .mfy-ball').forEach(b => b.remove());
+            document.querySelectorAll('#chat .mes.mfy-btn-open').forEach(m => m.classList.remove('mfy-btn-open'));
+            return;
+        }
+        addBalls();
+    }
+
+    function addBalls() {
+        document.querySelectorAll('#chat .mes').forEach(mes => {
+            const block = mes.querySelector('.mes_block');
+            if (!block) return;
+            if (block.querySelector('.mfy-ball')) return;
+            // 关键：酒馆的 .mes_buttons 在 .ch_name 头部里（我们又把那个容器隐藏了），
+            // 所以小球必须挂到 .mes_block 末尾（消息正文下方），不能塞进 .mes_buttons。
+            const ball = document.createElement('div');
+            ball.className = 'mfy-ball';
+            ball.title = '消息操作';
+            ball.innerHTML = '<i class="fa-solid fa-ellipsis"></i>';
+            block.appendChild(ball);
+        });
+    }
+
+    function watchMessages() {
+        const chat = document.getElementById('chat');
+        if (!chat || chat.dataset.mfyWatch === '1') return;
+        chat.dataset.mfyWatch = '1';
+        let t = null;
+        // 注意：这里绝对不能调用 ensureHomeMore()。
+        // 它往 #chat 里插节点，而这个 observer 又在观察 #chat 的子节点变化，
+        // 两边互相触发会无限插入 → 页面直接卡死（v0.7.8 的事故原因）。
+        const obs = new MutationObserver(() => {
+            if (!state.msgActions) return;
+            clearTimeout(t);
+            t = setTimeout(addBalls, 150);
+        });
+        obs.observe(chat, { childList: true, subtree: true });
+    }
+
+    /* ---------- 主页面：在「API 连接 / 角色管理 / 扩展程序」下面再加三个快捷按钮 ---------- */
+    function ensureHomeMore() {
+        // 幂等保护：整页已经有一排就立刻退出，不再新建（否则每被调一次就多插一排）
+        if (document.getElementById('mufy-home-more')) return;
+        const box = document.getElementById('mufy-home-more-anchor');
+        let anchor = box;
+        if (!anchor) {
+            const rows = document.querySelectorAll('#chat .mes_text .custom-flex-container');
+            for (const el of rows) {
+                if (/API\s*连接|API Connections/.test(el.textContent)) { anchor = el; break; }
+            }
+            if (!anchor) return;
+        }
+        const row = document.createElement('div');
+        row.id = 'mufy-home-more';
+        row.className = 'custom-flex-container mufy-home-more';
+        anchor.id = 'mufy-home-more-anchor';
+        row.innerHTML = [
+            ['presets', 'fa-solid fa-sliders', '对话/补全预设'],
+            ['af', 'fa-solid fa-wand-magic-sparkles', '高级格式化设置'],
+            ['user', 'fa-solid fa-user-gear', '用户设置'],
+        ].map(([k, ic, label]) => '<button class="menu_button menu_button_icon mf-hm-btn" data-hm="' + k + '">'
+            + '<i class="' + ic + '"></i><span>' + label + '</span></button>').join('');
+        row.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-hm]');
+            if (!b) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const k = b.dataset.hm;
+            if (k === 'presets') {
+                openDrawerById('ai-config-button', true);
+                setTimeout(() => {
+                    document.getElementById('respective-presets-block')?.scrollIntoView({ block: 'start' });
+                }, 350);
+            } else if (k === 'af') {
+                openDrawerById('advanced-formatting-button', true);
+            } else if (k === 'user') {
+                openDrawerById('user-settings-button', true);
+            }
+            syncBnav();
+        });
+        // 插在「API 连接 / 角色管理 / 扩展程序」那一排的下面，成为独立的一排
+        if (anchor.parentElement) anchor.parentElement.insertBefore(row, anchor.nextSibling);
+    }
+
+    /* ---------- 临时气泡：发了消息就先垫一个 char 气泡，刷新即消失（mufy 那套） ---------- */
+
+    const TEMP_ID = 'mufy-temp';
+
+    function charInfo() {
+        const c = ctx();
+        const ch = c && c.characters ? c.characters[c.characterId] : null;
+        const name = (ch && ch.name) || c?.name2 || '角色';
+        const avatar = ch && ch.avatar
+            ? (typeof c.getThumbnailUrl === 'function'
+                ? c.getThumbnailUrl('avatar', ch.avatar)
+                : '/characters/' + encodeURIComponent(ch.avatar))
+            : '';
+        return { name, avatar };
+    }
+
+    function showTemp() {
+        if (!state.tempBubble) return;
+        const chat = document.getElementById('chat');
+        if (!chat) return;
+        hideTemp();
+        const { name, avatar } = charInfo();
+        const el = document.createElement('div');
+        el.id = TEMP_ID;
+        el.innerHTML = `
+<div class="mf-tmp-avatar">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(String(name).slice(0, 1))}</div>
+<div class="mf-tmp-body">
+  <div class="mf-tmp-head">
+    <span class="mf-tmp-name">${esc(name)}</span>
+    <span class="mf-tmp-tag">临时气泡 · 刷新即消失</span>
+    <span class="mf-tmp-x" title="删掉这个临时气泡">✕</span>
+  </div>
+  <div class="mf-tmp-text" contenteditable="true" spellcheck="false" data-ph="在这里敲一段，看看角色卡的样式/HTML 长什么样（不会被存进聊天）"></div>
+</div>`;
+        el.querySelector('.mf-tmp-x').addEventListener('click', (e) => {
+            e.stopPropagation();
+            hideTemp();
+        });
+        el.addEventListener('click', (e) => e.stopPropagation());
+        chat.appendChild(el);
+        const text = el.querySelector('.mf-tmp-text');
+        text.focus();
+        el.scrollIntoView({ block: 'end' });
+    }
+
+    function hideTemp() {
+        document.getElementById(TEMP_ID)?.remove();
+    }
+
+    function bindTempEvents() {
+        const c = ctx();
+        if (!c || !c.eventSource || !c.eventTypes) return;
+        const et = c.eventTypes;
+        const on = (key, fn) => { if (et[key]) c.eventSource.on(et[key], fn); };
+        on('MESSAGE_SENT', () => { showTemp(); });
+        // 真正的角色消息到了才撤掉临时气泡；生成失败/中断时它就留着，方便继续手写测试
+        on('MESSAGE_RECEIVED', () => { hideTemp(); });
+        on('MESSAGE_SWIPED', () => { hideTemp(); });
+        on('CHAT_CHANGED', () => { hideTemp(); });
+    }
+
+    /* ---------- 扩展程序面板里的设置块（酒馆不会自动给第三方扩展生成 UI） ---------- */
+
+    function syncSettingsUi() {
+        const block = document.getElementById('mufy-settings-block');
+        if (!block) return;
+        block.querySelectorAll('[data-mufy-flag]').forEach(cb => {
+            cb.checked = !!state[cb.dataset.mufyFlag];
+        });
+    }
+
+    function syncPanelFlags() {
+        const el = document.getElementById(PANEL_ID);
+        if (!el) return;
+        el.querySelectorAll('[data-flag]').forEach(cb => {
+            cb.checked = !!state[cb.dataset.flag];
+        });
+    }
+
+    function buildSettings() {
+        if (document.getElementById('mufy-settings-block')) return;
+        const host = document.getElementById('extensions_settings2')
+            || document.getElementById('extensions_settings');
+        if (!host) return;
+
+        const block = document.createElement('div');
+        block.id = 'mufy-settings-block';
+        block.className = 'inline-drawer';
+        block.innerHTML = `
+<div class="inline-drawer-toggle inline-drawer-header">
+  <b>willbedark 工作台</b>
+  <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+</div>
+<div class="inline-drawer-content">
+  <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="skin">
+    <span>willbedark 皮肤（近黑底 + 紫色高亮）</span>
+  </label>
+  <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="layout">
+    <span>willbedark 版式（左侧图标栏 + 右侧角色资料栏）</span>
+  </label>
+  <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="msgActions">
+    <span>消息按钮收成小球（点开才横排展开）</span>
+  </label>
+  <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="tempBubble">
+    <span>发出消息后垫一个临时角色气泡（刷新消失）</span>
+  </label>
+  <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="autoOpen">
+    <span>打开角色编辑时自动弹出实时预览</span>
+  </label>
+  <label class="checkbox_label">
+    <input type="checkbox" data-mufy-flag="applyToChat">
+    <span>把卡片里的 CSS 实时套到聊天界面</span>
+  </label>
+  <div class="flex-container" style="gap:6px;flex-wrap:wrap;margin:8px 0;">
+    <div class="menu_button menu_button_icon" data-mufy-act="open" style="width:auto;">
+      <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
+      <span>打开实时预览面板</span>
+    </div>
+  </div>
+  <small>面板右下角有紫色 M 浮钮。在角色卡编辑框里写 HTML / &lt;style&gt;，预览会立刻跟着变，不用保存。</small>
+  <small id="mufy-diag" style="opacity:.65;display:block;margin-top:6px;"></small>
+</div>`;
+        host.appendChild(block);
+
+        // 自己处理折叠，避免和酒馆别的处理器重复触发
+        const header = block.querySelector('.inline-drawer-toggle');
+        const content = block.querySelector('.inline-drawer-content');
+        const icon = block.querySelector('.inline-drawer-icon');
+        content.style.display = 'none';
+        header.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isOpen = content.style.display !== 'none';
+            content.style.display = isOpen ? 'none' : 'block';
+            icon.classList.toggle('down', isOpen);
+            icon.classList.toggle('up', !isOpen);
+            icon.classList.toggle('fa-circle-chevron-down', isOpen);
+            icon.classList.toggle('fa-circle-chevron-up', !isOpen);
+        });
+
+        block.addEventListener('change', (e) => {
+            const cb = e.target.closest('[data-mufy-flag]');
+            if (!cb) return;
+            const flag = cb.dataset.mufyFlag;
+            state[flag] = cb.checked;
+            save();
+            if (flag === 'skin') syncSkin();
+            if (flag === 'layout') syncLayout();
+            if (flag === 'msgActions') syncMsgActions();
+            if (flag === 'applyToChat') syncChatCss();
+            syncPanelFlags();
+        });
+
+        block.addEventListener('click', (e) => {
+            const act = e.target.closest('[data-mufy-act]');
+            if (!act) return;
+            if (act.dataset.mufyAct === 'open') openPanel();
+        });
+
+        syncSettingsUi();
+    }
+
+    /* ---------- willbedark 版式：左侧图标栏 + 右侧角色资料栏 ---------- */
+
+    const RAIL_ID = 'mufy-rail';
+    const PROFILE_ID = 'mufy-profile';
+    const SIDE_TOGGLE_ID = 'mufy-side-toggle';
+    const MOBILE_ID = 'mufy-mtop';
+    const NAV_ID = 'mufy-bnav';
+    const RAIL_ORDER = [
+        'rightNavHolder',
+        'extensions-settings-button',
+        'WI-SP-button',
+        'ai-config-button',
+        'sys-settings-button',
+        'advanced-formatting-button',
+        'backgrounds-button',
+        'persona-management-button',
+        'user-settings-button',
+    ];
+
+    function stDrawers() {
+        const holder = document.getElementById('top-settings-holder');
+        return holder ? Array.from(holder.querySelectorAll('.drawer')) : [];
+    }
+
+    function iconClasses(drawer) {
+        const icon = drawer.querySelector('.drawer-toggle .drawer-icon');
+        if (!icon) return 'fa-solid fa-circle';
+        const cls = Array.from(icon.classList).filter(c => /^fa-/.test(c) && c !== 'fa-fw');
+        return cls.join(' ') || 'fa-solid fa-circle';
+    }
+
+    function buildRail() {
+        if (document.getElementById(RAIL_ID)) return;
+        const rail = document.createElement('nav');
+        rail.id = RAIL_ID;
+
+        const logo = document.createElement('div');
+        logo.className = 'mf-rail-logo';
+        logo.textContent = 'M';
+        logo.title = 'willbedark 工作台（打开实时预览）';
+        logo.addEventListener('click', togglePanel);
+        rail.appendChild(logo);
+
+        const items = document.createElement('div');
+        items.className = 'mf-rail-items';
+        rail.appendChild(items);
+        document.body.appendChild(rail);
+        fillRail();
+    }
+
+    function fillRail() {
+        const items = document.querySelector('#' + RAIL_ID + ' .mf-rail-items');
+        if (!items) return;
+        const drawers = stDrawers();
+        const order = RAIL_ORDER.concat(drawers.map(d => d.id).filter(id => !RAIL_ORDER.includes(id)));
+
+        for (const id of order) {
+            const drawer = drawers.find(d => d.id === id);
+            if (!drawer || items.querySelector('[data-drawer="' + id + '"]')) continue;
+            const btn = document.createElement('div');
+            btn.className = 'mf-rail-btn';
+            btn.dataset.drawer = id;
+            const icon = drawer.querySelector('.drawer-toggle .drawer-icon');
+            btn.title = (icon && (icon.title || icon.dataset.i18n)) || id;
+            btn.innerHTML = '<i class="' + iconClasses(drawer) + '"></i>';
+            btn.addEventListener('click', () => {
+                drawer.querySelector('.drawer-toggle')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                setTimeout(syncRailActive, 80);
+            });
+            items.appendChild(btn);
+        }
+
+        const bottom = items.querySelector('[data-drawer="user-settings-button"]');
+        if (bottom) {
+            bottom.classList.add('mf-rail-bottom');
+            items.appendChild(bottom);
+        }
+        syncRailActive();
+    }
+
+    function syncRailActive() {
+        const rail = document.getElementById(RAIL_ID);
+        if (!rail) return;
+        const drawers = stDrawers();
+        rail.querySelectorAll('.mf-rail-btn').forEach(btn => {
+            const drawer = drawers.find(d => d.id === btn.dataset.drawer);
+            const content = drawer && drawer.querySelector('.drawer-content');
+            btn.classList.toggle('mf-rail-active', !!(content && content.classList.contains('openDrawer')));
+        });
+    }
+
+    function plain(text) {
+        return String(text == null ? '' : text)
+            .replace(/<style[\s\S]*?<\/style>/gi, '')
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<\/(p|div|h\d|li)>/gi, '\n')
+            .replace(/<[^>]*>/g, '')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    }
+
+    function buildProfile() {
+        if (document.getElementById(PROFILE_ID)) return;
+        const el = document.createElement('aside');
+        el.id = PROFILE_ID;
+        el.innerHTML = '<div class="mf-pf-top"><div class="mf-pf-hide" data-pf-act="hide" title="收起资料栏">✕</div></div>'
+            + '<div class="mf-pf-cover"></div><div class="mf-pf-body"></div>';
+        el.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-pf-act]');
+            if (!btn) return;
+            if (btn.dataset.pfAct === 'edit') openCharEditor();
+            if (btn.dataset.pfAct === 'preview') openPanel();
+            if (btn.dataset.pfAct === 'hide') {
+                state.side = false; save(); syncLayout();
+            }
+        });
+        document.body.appendChild(el);
+
+        if (!document.getElementById(SIDE_TOGGLE_ID)) {
+            const t = document.createElement('div');
+            t.id = SIDE_TOGGLE_ID;
+            t.title = '展开角色资料栏';
+            t.textContent = '▤';
+            t.addEventListener('click', () => {
+                state.side = true; save(); syncLayout();
+            });
+            document.body.appendChild(t);
+        }
+
+        refreshProfile();
+    }
+
+    function refreshProfile() {
+        const el = document.getElementById(PROFILE_ID);
+        if (!el) return;
+        const c = ctx();
+        const ch = c && c.characters ? c.characters[c.characterId] : null;
+        const name = (ch && ch.name) || c?.name2 || '未选择角色';
+        const user = c?.name1 || 'User';
+        const desc = subst(plain((ch && (ch.description || ch.personality)) || ''), name, user);
+        const tags = Array.isArray(ch?.tags) ? ch.tags.filter(Boolean).slice(0, 8) : [];
+        const creator = ch?.creator || '';
+        const avatar = ch && ch.avatar
+            ? (typeof c.getThumbnailUrl === 'function'
+                ? c.getThumbnailUrl('avatar', ch.avatar)
+                : '/characters/' + encodeURIComponent(ch.avatar))
+            : '';
+        const msgs = Array.isArray(c?.chat) ? c.chat.length : 0;
+
+        // 内容没变就别整块重建（每 2.5 秒重建一次 innerHTML 会一直刷 DOM、反复加载头像）
+        const sig = [name, creator, msgs, avatar, tags.join(','), (desc || '').length, !!state.layout].join('|');
+        if (el.dataset.mfySig === sig) return;
+        el.dataset.mfySig = sig;
+
+        if (state.layout && avatar) {
+            document.body.style.setProperty('--mfy-char-bg', `url("${avatar}")`);
+        } else {
+            document.body.style.removeProperty('--mfy-char-bg');
+        }
+
+        const cover = el.querySelector('.mf-pf-cover');
+        cover.style.backgroundImage = avatar ? `url("${avatar}")` : 'none';
+        cover.classList.toggle('mf-pf-noimg', !avatar);
+        cover.innerHTML = `<div class="mf-pf-fade"></div><div class="mf-pf-avatar">${
+            avatar
+                ? `<img src="${esc(avatar)}" alt="" onerror="this.remove()">`
+                : esc(String(name).slice(0, 1))
+        }</div>`;
+
+        const body = el.querySelector('.mf-pf-body');
+        body.innerHTML = `
+<div class="mf-pf-name">${esc(name)}</div>
+<div class="mf-pf-sub">${creator ? '@' + esc(creator) : '&nbsp;'}${msgs ? ' · ' + msgs + ' 条消息' : ''}</div>
+${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+<div class="mf-pf-sec"><h4>角色设定</h4><div class="mf-pf-desc">${desc ? esc(desc) : '<i>还没写角色描述</i>'}</div></div>
+<div class="mf-pf-acts">
+  <div class="mf-pf-btn" data-pf-act="edit">编辑角色卡</div>
+  <div class="mf-pf-btn ghost" data-pf-act="preview">实时预览</div>
+</div>`;
+    }
+
+    function openCharEditor() {
+        const holder = document.getElementById('rightNavHolder');
+        const content = holder && holder.querySelector('.drawer-content');
+        if (holder && content && !content.classList.contains('openDrawer')) {
+            holder.querySelector('.drawer-toggle')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        }
+        setTimeout(() => {
+            document.getElementById('rm_button_selected_ch')
+                ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        }, 300);
+    }
+
+    /* ---------- 手机端：mufy 手机版样式 ---------- */
+    function isMobile() {
+        return window.matchMedia('(max-width: 768px)').matches;
+    }
+
+    function charMeta() {
+        const c = ctx();
+        const ch = c && c.characters ? c.characters[c.characterId] : null;
+        const name = (ch && ch.name) || '未选择角色';
+        const tags = Array.isArray(ch && ch.tags) ? ch.tags.filter(Boolean).slice(0, 3) : [];
+        const avatar = ch && ch.avatar
+            ? (typeof c.getThumbnailUrl === 'function'
+                ? c.getThumbnailUrl('avatar', ch.avatar)
+                : '/characters/' + encodeURIComponent(ch.avatar))
+            : '';
+        return { name, tags, avatar };
+    }
+
+    // 直接改 class 开关抽屉，绕开酒馆「点外面就自动关抽屉」的全局逻辑
+    function setDrawerOpen(d, open) {
+        const c = d.querySelector('.drawer-content');
+        if (!c) return;
+        c.classList.toggle('openDrawer', open);
+        c.classList.toggle('closedDrawer', !open);
+        c.classList.toggle('pinnedOpen', open);
+        const icon = d.querySelector('.drawer-icon');
+        if (icon) {
+            icon.classList.toggle('openIcon', open);
+            icon.classList.toggle('closedIcon', !open);
+        }
+    }
+
+    function closeMobileDrawers() {
+        stDrawers().forEach(x => {
+            const c = x.querySelector('.drawer-content');
+            if (c && c.classList.contains('openDrawer')) setDrawerOpen(x, false);
+        });
+    }
+
+    function openDrawerById(id, force) {
+        const d = stDrawers().find(x => x.id === id);
+        if (!d) return;
+        const content = d.querySelector('.drawer-content');
+        if (!content) return;
+        // 同一个按钮再点一次就收起（force 时强制打开，用于“切换页面”语义）
+        if (!force && content.classList.contains('openDrawer')) {
+            setDrawerOpen(d, false);
+            return;
+        }
+        stDrawers().forEach(x => {
+            const c = x.querySelector('.drawer-content');
+            if (c && c !== content && c.classList.contains('openDrawer')) setDrawerOpen(x, false);
+        });
+        setDrawerOpen(d, true);
+    }
+
+    function buildMobileBar() {
+        let el = document.getElementById(MOBILE_ID);
+        if (!el) {
+            el = document.createElement('div');
+            el.id = MOBILE_ID;
+            el.innerHTML = '<div class="mf-mt-back" title="角色列表">‹</div>'
+                + '<div class="mf-mt-id"><div class="mf-mt-ava"></div>'
+                + '<div class="mf-mt-txt"><div class="mf-mt-name"></div><div class="mf-mt-tags"></div></div></div>'
+                + '<div class="mf-mt-acts"><div class="mf-mt-btn" data-mt="panel" title="实时预览">M</div>'
+                + '<div class="mf-mt-btn" data-mt="msg" title="消息功能">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M13 8H7"></path><path d="M17 12H7"></path></svg>'
+                + '</div></div>'
+                + '<div id="mufy-msgpanel">'
+                + '<div class="mf-mm-item" data-mm="new">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M12 7v6"></path><path d="M9 10h6"></path></svg>'
+                + '<span>开始新聊天</span></div>'
+                + '<div class="mf-mm-item" data-mm="files">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg>'
+                + '<span>管理聊天文件</span></div>'
+                + '</div>';
+            el.addEventListener('click', (e) => {
+                // 阻止冒泡到 document：否则酒馆的全局点击会把刚打开的抽屉立刻关掉
+                e.stopPropagation();
+                const mm = e.target.closest('[data-mm]');
+                if (mm) {
+                    toggleMsgPanel(false);
+                    if (mm.dataset.mm === 'new') fireClick('#option_start_new_chat');
+                    else if (mm.dataset.mm === 'files') fireClick('#option_select_chat');
+                    return;
+                }
+                const act = e.target.closest('[data-mt]');
+                if (act) {
+                    if (act.dataset.mt === 'panel') togglePanel();
+                    if (act.dataset.mt === 'msg') toggleMsgPanel();
+                    return;
+                }
+                // 左上角返回：从聊天页回「消息列表」（不是角色卡详情）
+                if (e.target.closest('.mf-mt-back')) {
+                    openChatsPage();
+                    return;
+                }
+                if (e.target.closest('.mf-mt-id')) {
+                    openDrawerById('rightNavHolder');
+                }
+            });
+            document.body.appendChild(el);
+        }
+        if (el.dataset.mmBound !== '1') {
+            el.dataset.mmBound = '1';
+            document.addEventListener('pointerdown', (e) => {
+                const t = e.target;
+                if (!t || typeof t.closest !== 'function') return;
+                if (t.closest('#mufy-msgpanel') || t.closest('[data-mt="msg"]')) return;
+                toggleMsgPanel(false);
+            }, true);
+        }
+        refreshMobileBar();
+    }
+
+    // 右上角「消息功能」下拉面板：开始新聊天 / 管理聊天文件
+    function toggleMsgPanel(force) {
+        const p = document.getElementById('mufy-msgpanel');
+        if (!p) return;
+        const on = force === undefined ? !p.classList.contains('on') : !!force;
+        p.classList.toggle('on', on);
+    }
+
+    function refreshMobileBar() {
+        const el = document.getElementById(MOBILE_ID);
+        if (!el) return;
+        const m = charMeta();
+        const sig = [m.name, m.avatar, m.tags.join(',')].join('|');
+        if (el.dataset.mfySig === sig) return;
+        el.dataset.mfySig = sig;
+        const ava = el.querySelector('.mf-mt-ava');
+        ava.innerHTML = m.avatar
+            ? `<img src="${esc(m.avatar)}" alt="" onerror="this.remove()">`
+            : esc(m.name.slice(0, 1));
+        el.querySelector('.mf-mt-name').textContent = m.name;
+        el.querySelector('.mf-mt-tags').textContent = m.tags.join(' · ') || '酒馆对话';
+    }
+
+    const NAV_ICONS = {
+        home: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"></path><circle cx="12" cy="12" r="10"></circle></svg>',
+        chats: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path><path d="M8 12h.01"></path><path d="M12 12h.01"></path><path d="M16 12h.01"></path></svg>',
+        create: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 12h8"></path><path d="M12 8v8"></path></svg>',
+        ext: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m4.93 4.93 4.24 4.24"></path><path d="m14.83 9.17 4.24-4.24"></path><path d="m14.83 14.83 4.24 4.24"></path><path d="m9.17 14.83-4.24 4.24"></path><circle cx="12" cy="12" r="4"></circle></svg>',
+        me: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20a6 6 0 0 0-12 0"></path><circle cx="12" cy="10" r="4"></circle><circle cx="12" cy="12" r="10"></circle></svg>',
+    };
+
+    function setNavActive(key) {
+        const nav = document.getElementById(NAV_ID);
+        if (nav) {
+            nav.querySelectorAll('.mf-bn-item').forEach(i => i.classList.toggle('on', i.dataset.bn === key));
+        }
+        document.body.classList.remove('mufy-tab-home', 'mufy-tab-chats', 'mufy-tab-create', 'mufy-tab-ext', 'mufy-tab-me');
+        document.body.classList.add('mufy-tab-' + key);
+    }
+
+    function fireClick(sel, delay = 0) {
+        const run = () => {
+            const el = document.querySelector(sel);
+            if (el) el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        };
+        if (delay) setTimeout(run, delay); else run();
+    }
+
+    let ctTab = 'chars';
+
+    function ctabsEls() {
+        return Array.from(document.querySelectorAll('.mufy-ctabs'));
+    }
+
+    function syncCtabs() {
+        ctabsEls().forEach(bar => {
+            bar.querySelectorAll('.mf-ct').forEach(x => x.classList.toggle('on', x.dataset.ct === ctTab));
+        });
+    }
+
+    // 「角色 / 世界书」两栏：分别常驻在角色页面和世界书页面顶部
+    function ensureCharsTabs() {
+        const targets = [
+            document.querySelector('#right-nav-panel'),
+            document.getElementById('WorldInfo'),
+        ];
+        targets.forEach(host => {
+            if (!host || host.querySelector('.mufy-ctabs')) return;
+            const bar = document.createElement('div');
+            bar.className = 'mufy-ctabs';
+            bar.innerHTML = '<div class="mf-ct on" data-ct="chars">角色</div><div class="mf-ct" data-ct="wi">世界书</div>';
+            bar.addEventListener('click', (e) => {
+                const t = e.target.closest('[data-ct]');
+                if (!t) return;
+                e.stopPropagation();
+                ctTab = t.dataset.ct;
+                syncCtabs();
+                if (ctTab === 'chars') {
+                    openDrawerById('rightNavHolder', true);
+                    fireClick('#rm_button_characters', 20);
+                    fireClick('#rm_button_create', 70);
+                } else {
+                    openDrawerById('WI-SP-button', true);
+                }
+            });
+            host.prepend(bar);
+        });
+        syncCtabs();
+    }
+
+    // ---------- 消息页：列出全部聊天存档（mufy 第二个 tab） ----------
+    const CHATS_ID = 'mufy-chats';
+
+    function stCtx() {
+        try { return window.SillyTavern?.getContext?.() || null; } catch { return null; }
+    }
+
+    // 世界书保存会走 ST 的 createOrEditCharacter；它在聊天「没用过」时会把开场白重新渲染一遍，
+    // 界面就被切到聊天窗口（也就是你看到的自动跳转）。先把手上的 chat_metadata 标记成 tainted，
+    // ST 的这段分支就会直接跳过，只保存角色卡，不动聊天界面。
+    let worldGuardBound = false;
+    function guardWorldSave() {
+        if (worldGuardBound) return;
+        worldGuardBound = true;
+        const mark = () => {
+            try {
+                const c = stCtx();
+                if (c && c.chatMetadata) c.chatMetadata.tainted = true;
+            } catch { /* ignore */ }
+        };
+        const hit = (t) => !!(t && typeof t.closest === 'function' && (
+            t.closest('#WorldInfo') || t.closest('#world_popup') ||
+            t.closest('.character_world') || t.closest('#character_world') ||
+            t.closest('#set_character_world') || t.closest('#world_info')));
+        document.addEventListener('click', (e) => { if (hit(e.target)) mark(); }, true);
+        document.addEventListener('change', (e) => { if (hit(e.target)) mark(); }, true);
+    }
+
+    function chatAvatarUrl(avatar) {        return '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar || '');
+    }
+
+    function escText(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    async function fetchAllChats() {
+        const ctx = stCtx();
+        if (!ctx) return [];
+        try {
+            const res = await fetch('/api/chats/recent', {
+                method: 'POST',
+                headers: ctx.getRequestHeaders(),
+                body: JSON.stringify({ max: 1000, pinned: {} }),
+                cache: 'no-cache',
+            });
+            if (!res.ok) return [];
+            const data = await res.json();
+            return Array.isArray(data) ? data : [];
+        } catch (e) {
+            console.warn('[willbedark 工作台] 读取聊天列表失败', e);
+            return [];
+        }
+    }
+
+    function buildChatsPage() {
+        let page = document.getElementById(CHATS_ID);
+        if (page) return page;
+        page = document.createElement('div');
+        page.id = CHATS_ID;
+        page.innerHTML = '<div class="mf-chats-head"><span>最近会话</span><small class="mf-chats-count"></small></div>'
+            + '<div class="mf-chats-list"></div>';
+        page.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const it = e.target.closest('.mf-chat-item');
+            if (!it) return;
+            const ctx = stCtx();
+            if (!ctx) return;
+            const file = it.dataset.file;
+            const group = it.dataset.group;
+            const avatar = it.dataset.avatar || '';
+            closeChatsPage();
+            closeMobileDrawers();
+            try {
+                if (group) {
+                    if (ctx.openGroupChat) ctx.openGroupChat(group, file);
+                } else {
+                    const idx = (ctx.characters || []).findIndex(x => x.avatar === avatar);
+                    if (idx >= 0 && file) {
+                        // 按酒馆欢迎页「最近聊天」的同款顺序来，避免多建一条空存档：
+                        // 1) 先 unshallow，把角色卡数据拉全（否则 character.chat 会被服务端值覆盖成空）
+                        // 2) 再把目标存档名写进角色身上
+                        // 3) 选中角色（此时 getChat 读到的就是目标存档，不会触发新建）
+                        // 4) 最后确认当前存档就是目标，不一致才补一次 openCharacterChat
+                        (async () => {
+                            try {
+                                if (ctx.unshallowCharacter) await ctx.unshallowCharacter(idx);
+                                const c = (ctx.characters || [])[idx];
+                                if (c) c.chat = file;
+                                if (ctx.selectCharacterById) await ctx.selectCharacterById(idx, { switchMenu: false });
+                                const cur = ctx.getCurrentChatId ? ctx.getCurrentChatId() : null;
+                                if (cur !== file && ctx.openCharacterChat) await ctx.openCharacterChat(file);
+                            } catch (err2) {
+                                console.warn('[willbedark 工作台] 打开聊天失败', err2);
+                            }
+                            setTimeout(syncBnav, 200);
+                        })();
+                    } else if (file && ctx.openCharacterChat) {
+                        try { ctx.openCharacterChat(file); } catch (err2) { console.warn(err2); }
+                    }
+                }
+            } catch (err) {
+                console.warn('[willbedark 工作台] 打开聊天失败', err);
+            }
+            setTimeout(syncBnav, 400);
+        });
+        document.body.appendChild(page);
+        return page;
+    }
+
+    async function renderChatsPage() {
+        const page = buildChatsPage();
+        const list = page.querySelector('.mf-chats-list');
+        const count = page.querySelector('.mf-chats-count');
+        list.innerHTML = '<div class="mf-chats-empty">读取中…</div>';
+        const ctx = stCtx();
+        const chats = await fetchAllChats();
+        if (!chats.length) {
+            list.innerHTML = '<div class="mf-chats-empty">还没有聊天存档</div>';
+            count.textContent = '';
+            return;
+        }
+        const chars = (ctx && ctx.characters) || [];
+        const groups = (ctx && ctx.groups) || [];
+        count.textContent = chats.length + ' 个';
+        list.innerHTML = chats.map(c => {
+            const ch = chars.find(x => x.avatar === c.avatar);
+            const gp = groups.find(x => String(x.id) === String(c.group));
+            const name = (ch && ch.name) || (gp && gp.name) || '未知角色';
+            const rawName = String(c.file_name || '').replace('.jsonl', '');
+            let fileName = rawName;
+            if (name && rawName.startsWith(name + ' - ')) fileName = rawName.slice(name.length + 3);
+            const m = fileName.match(/(\d{4})-(\d{2})-(\d{2})@(\d{2})h(\d{2})m/);
+            if (m) fileName = m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5];
+            const date = c.last_mes
+                ? new Date(c.last_mes).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+                : '';
+            const ava = c.avatar
+                ? '<img src="' + chatAvatarUrl(c.avatar) + '" alt="" onerror="this.remove()">'
+                : escText(name.slice(0, 1));
+            const count = Number(c.mes);
+            const preview = Number.isFinite(count) && count >= 0 ? count + ' 条消息' : '';
+            return '<div class="mf-chat-item" data-file="' + escText(c.file_name || '') + '" data-group="' + escText(c.group || '') + '" data-avatar="' + escText(c.avatar || '') + '">'
+                + '<div class="mf-chat-ava">' + ava + '</div>'
+                + '<div class="mf-chat-body"><div class="mf-chat-top"><strong>' + escText(name) + '</strong><small>' + date + '</small></div>'
+                + '<div class="mf-chat-name">' + escText(fileName) + '</div>'
+                + '<div class="mf-chat-preview">' + preview + '</div></div>'
+                + '</div>';
+        }).join('');
+    }
+
+    function openChatsPage() {
+        toggleMsgPanel(false);
+        const page = buildChatsPage();
+        page.classList.add('on');
+        document.body.classList.add('mufy-chats-open');
+        void renderChatsPage();
+    }
+
+    function closeChatsPage() {
+        const page = document.getElementById(CHATS_ID);
+        if (page) page.classList.remove('on');
+        document.body.classList.remove('mufy-chats-open');
+    }
+
+    function buildMobileNav() {
+        let nav = document.getElementById(NAV_ID);
+        if (!nav) {
+            nav = document.createElement('div');
+            nav.id = NAV_ID;
+            nav.innerHTML = ['home', 'chats', 'create', 'ext', 'me'].map(k =>
+                '<div class="mf-bn-item" data-bn="' + k + '"><i class="mf-bn-dot"></i>' + NAV_ICONS[k] + '</div>').join('');
+            nav.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const it = e.target.closest('[data-bn]');
+                if (!it) return;
+                const k = it.dataset.bn;
+                if (k === 'home') {
+                    // 1号＝主页面：关掉所有子页面直接回首页，再点一次也是回首页
+                    setNavActive('home');
+                    closeChatsPage();
+                    closeMobileDrawers();
+                    resetCharsPanel();
+                    goWelcome();
+                } else if (k === 'chats') {
+                    // 2号＝消息：整页列出全部聊天存档
+                    setNavActive('chats');
+                    closeMobileDrawers();
+                    resetCharsPanel();
+                    openChatsPage();
+                } else if (k === 'create') {
+                    // 3号＋＝角色管理（列表 + 新建 + 世界书），页面化不是弹窗
+                    setNavActive('create');
+                    closeChatsPage();
+                    resetCharsPanel();
+                    ctTab = 'chars';
+                    ensureCharsTabs();
+                    openDrawerById('rightNavHolder', true);
+                    fireClick('#rm_button_characters', 25);
+                    fireClick('#rm_button_create', 90);
+                } else if (k === 'ext') {
+                    // 4号＝扩展程序
+                    setNavActive('ext');
+                    closeChatsPage();
+                    openDrawerById('extensions-settings-button', true);
+                } else if (k === 'me') {
+                    // 5号＝用户设定管理（Persona Management）
+                    setNavActive('me');
+                    closeChatsPage();
+                    openDrawerById('persona-management-button', true);
+                }
+            });
+            document.body.appendChild(nav);
+            setNavActive('home');
+        }
+        ensureCharsTabs();
+    }
+
+    // 回主页面：已经不在欢迎页就点“关闭聊天”，回到最近聊天列表
+    function goWelcome() {
+        if (document.querySelector('#chat .welcomePanel')) return;
+        const closeChat = document.querySelector('#option_close_chat');
+        if (closeChat) fireClick('#option_close_chat');
+    }
+
+    function expandRecentChats() {
+        const show = document.querySelector('.welcomePanel .showRecentChats');
+        if (show) show.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }
+
+    // 把角色面板复位到“角色列表”，避免上次点＋留下的新建角色表单串到别的页面
+    function resetCharsPanel() {
+        const popup = document.querySelector('#character_popup');
+        if (popup && getComputedStyle(popup).display !== 'none') {
+            fireClick('#character_cross');
+        }
+        const btn = document.querySelector('#rm_button_characters');
+        if (btn) btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }
+
+    let mobileCloseBound = false;
+
+    // 有没有弹出层（新建面具、输入名字、确认框等）正开着
+    function isPopupOpen() {
+        const sc = document.getElementById('shadow_popup');
+        if (!sc || !sc.isConnected) return false;
+        const st = getComputedStyle(sc);
+        return st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0;
+    }
+
+    function bindMobileOutsideClose() {
+        if (mobileCloseBound) return;
+        mobileCloseBound = true;
+        // 只有「点聊天区空白处」才收起手机端抽屉，像 mufy 那样。
+        // 抽屉内部、弹窗内部的任何点击都不算点空白：否则在用户设定 / 新建面具里
+        // 点一下输入框，抽屉就被关掉，人直接被弹回主页面。
+        document.addEventListener('pointerdown', (e) => {
+            if (!document.body.classList.contains('mufy-mobile')) return;
+            const t = e.target;
+            if (!t || typeof t.closest !== 'function') return;
+            if (t.closest('#' + MOBILE_ID) || t.closest('#' + PANEL_ID)
+                || t.closest('#' + FAB_ID) || t.closest('#' + NAV_ID)
+                || t.closest('.mf-temp') || t.closest('#mufy-temp')) return;
+            // 抽屉本身（含 .drawer-content）里的操作一律不动
+            if (t.closest('.drawer') || t.closest('.drawer-content')
+                || t.closest('#top-settings-holder')) return;
+            // 弹窗（#shadow_popup > #dialogue_popup > .popup）
+            if (t.closest('.popup') || t.closest('#shadow_popup')
+                || t.closest('#dialogue_popup') || t.closest('#movingDivs')) return;
+            // 弹窗开着时，整屏都不收起抽屉
+            if (isPopupOpen()) return;
+            // 只认聊天区 / 消息页里的空白点击
+            if (!t.closest('#chat') && !t.closest('#' + CHATS_ID)) return;
+            closeMobileDrawers();
+        }, true);
+    }
+
+    function syncBnav() {
+        const nav = document.getElementById(NAV_ID);
+        if (!nav) return;
+        // 手机端底部导航常驻：主页面、消息页、角色/扩展/设置页都在，正在聊天时也在
+        const welcome = !!document.querySelector('#chat .welcomePanel');
+        const page = !!document.querySelector('.drawer-content.openDrawer');
+        const chatsOpen = document.body.classList.contains('mufy-chats-open');
+        nav.classList.remove('hide');
+        // 永远压在 body 最后一个子节点上，避免被某个页面自己的层叠上下文盖住
+        if (document.body.lastElementChild !== nav) document.body.appendChild(nav);
+        document.body.classList.add('mufy-bnav-on');
+        document.body.classList.toggle('mufy-welcome', welcome && !chatsOpen && !page);
+        document.body.classList.toggle('mufy-page', page || chatsOpen);
+        syncModalState();
+        if (page) ensureCharsTabs();
+    }
+
+    // 弹窗（新建面具、输入名字、确认框…）开着时，底部导航必须让位。
+    // 它的 z-index(99999) 比酒馆弹窗(#shadow_popup 9999) 高，
+    // 不改的话弹窗下半截被导航压住，点那儿等于点了导航的「主页面」，人就被弹回首页。
+    function syncModalState() {
+        const on = document.body.classList.contains('mufy-mobile') && isPopupOpen();
+        document.body.classList.toggle('mufy-modal-open', on);
+    }
+
+    function syncMobile() {
+        const mobile = !!state.layout && isMobile();
+        document.body.classList.toggle('mufy-mobile', mobile);
+        if (mobile) {
+            buildMobileBar();
+            buildMobileNav();
+            bindMobileOutsideClose();
+            syncBnav();
+        } else {
+            document.getElementById(MOBILE_ID)?.remove();
+            document.getElementById(NAV_ID)?.remove();
+            closeChatsPage();
+            document.body.classList.remove('mufy-bnav-on', 'mufy-welcome', 'mufy-page', 'mufy-modal-open');
+        }
+    }
+
+    function syncLayout() {
+        document.body.classList.toggle('mufy-layout', !!state.layout);
+        document.body.classList.toggle('mufy-side-hidden', !state.side);
+        if (state.layout) {
+            buildRail();
+            buildProfile();
+            refreshProfile();
+            const panel = document.getElementById(PANEL_ID);
+            if (panel && panel.classList.contains('mf-show')) {
+                const left = parseFloat(panel.style.left || '0');
+                if (!left || left < 92) panel.style.left = '92px';
+            }
+        } else {
+            document.getElementById(RAIL_ID)?.remove();
+            document.getElementById(PROFILE_ID)?.remove();
+            document.getElementById(SIDE_TOGGLE_ID)?.remove();
+            document.body.style.removeProperty('--mfy-char-bg');
+        }
+        syncMobile();
+    }
+
+    let timer = null;
+    function schedule() {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            timer = null;
+            if (state.open) render();
+            syncChatCss();
+        }, DEBOUNCE);
+    }
+
+    function buildPanel() {
+        if (document.getElementById(PANEL_ID)) return;
+        const el = document.createElement('div');
+        el.id = PANEL_ID;
+        el.innerHTML = `
+<div class="mf-head" data-drag>
+  <span class="mf-title">willbedark 实时预览</span>
+  <span class="mf-status"></span>
+  <div class="mf-actions">
+    <button class="mf-btn" data-act="mode" title="切换 对话 / 原始 HTML">对话</button>
+    <button class="mf-btn" data-act="theme" title="预览明暗">☾</button>
+    <button class="mf-btn" data-act="css" title="自定义 CSS">CSS</button>
+    <button class="mf-btn" data-act="refresh" title="重新渲染">⟳</button>
+    <button class="mf-btn" data-act="close" title="收起">✕</button>
+  </div>
+</div>
+<div class="mf-body">
+  <div class="mf-css-wrap" hidden>
+    <textarea class="mf-css" spellcheck="false" placeholder=".mfy-bubble { border-radius: 20px; }&#10;/* 这段 CSS 会实时套到预览和聊天界面 */"></textarea>
+  </div>
+  <iframe class="mf-frame" sandbox="allow-same-origin" title="角色卡预览"></iframe>
+</div>
+<div class="mf-foot">
+  <label class="mf-chk"><input type="checkbox" data-flag="autoOpen"> 编辑时自动弹出</label>
+  <label class="mf-chk"><input type="checkbox" data-flag="showExamples"> 示例对话</label>
+  <label class="mf-chk"><input type="checkbox" data-flag="applyToChat"> 套到聊天界面</label>
+  <label class="mf-chk"><input type="checkbox" data-flag="scopeCss"> 只作用于聊天区</label>
+  <label class="mf-chk"><input type="checkbox" data-flag="skin"> willbedark 皮肤</label>
+  <label class="mf-chk"><input type="checkbox" data-flag="layout"> willbedark 版式</label>
+  <label class="mf-chk"><input type="checkbox" data-flag="msgActions"> 消息按钮小球</label>
+</div>
+<div class="mf-resize" data-resize></div>`;
+        document.body.appendChild(el);
+
+        // 面板里的点击不要冒泡出去：酒馆在 document 上监听 click，会顺手把所有抽屉关掉
+        el.addEventListener('click', (e) => e.stopPropagation());
+        el.addEventListener('dblclick', (e) => e.stopPropagation());
+
+        const frame = el.querySelector('.mf-frame');
+        frame.srcdoc = BASE_HTML;
+
+        const cssArea = el.querySelector('.mf-css');
+        cssArea.value = state.userCss;
+
+        el.querySelector('[data-act="mode"]').textContent = state.mode === 'raw' ? 'HTML' : '对话';
+        el.querySelector('[data-act="theme"]').textContent = state.theme === 'light' ? '☀' : '☾';
+
+        el.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-act]');
+            if (!btn) return;
+            const act = btn.dataset.act;
+            if (act === 'mode') {
+                state.mode = state.mode === 'chat' ? 'raw' : 'chat';
+                btn.textContent = state.mode === 'raw' ? 'HTML' : '对话';
+                save(); render();
+            } else if (act === 'theme') {
+                state.theme = state.theme === 'dark' ? 'light' : 'dark';
+                btn.textContent = state.theme === 'light' ? '☀' : '☾';
+                save(); render();
+            } else if (act === 'css') {
+                const wrap = el.querySelector('.mf-css-wrap');
+                wrap.hidden = !wrap.hidden;
+                if (!wrap.hidden) cssArea.focus();
+            } else if (act === 'refresh') {
+                render(); syncChatCss();
+            } else if (act === 'close') {
+                closePanel();
+            }
+        });
+
+        cssArea.addEventListener('input', () => {
+            state.userCss = cssArea.value;
+            save(); schedule();
+        });
+
+        el.querySelectorAll('[data-flag]').forEach(cb => {
+            const flag = cb.dataset.flag;
+            cb.checked = !!state[flag];
+            cb.addEventListener('change', () => {
+                state[flag] = cb.checked;
+                save();
+                if (flag === 'skin') syncSkin();
+                if (flag === 'layout') syncLayout();
+                if (flag === 'msgActions') syncMsgActions();
+                if (flag === 'applyToChat' || flag === 'scopeCss') syncChatCss();
+                syncSettingsUi();
+                schedule();
+            });
+        });
+
+        makeDraggable(el, el.querySelector('.mf-head'));
+        makeResizable(el, el.querySelector('.mf-resize'));
+
+        if (state.rect) setPanelRect(el, state.rect);
+    }
+
+    let userDragged = false;
+
+    /* 拖拽结束后吞掉随后的那次 click，避免触发酒馆的「点空白处关抽屉」 */
+    function swallowNextClick() {
+        const block = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        document.addEventListener('click', block, true);
+        setTimeout(() => document.removeEventListener('click', block, true), 120);
+    }
+
+    function makeDraggable(el, handle) {
+        let sx = 0, sy = 0, ox = 0, oy = 0, on = false;
+        handle.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button')) return;
+            on = true;
+            userDragged = true;
+            try { handle.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+            const r = el.getBoundingClientRect();
+            ox = r.left; oy = r.top; sx = e.clientX; sy = e.clientY;
+            el.style.right = 'auto'; el.style.bottom = 'auto';
+            el.style.left = ox + 'px'; el.style.top = oy + 'px';
+            e.preventDefault();
+        });
+        handle.addEventListener('pointermove', (e) => {
+            if (!on) return;
+            el.style.left = Math.max(0, Math.min(ox + e.clientX - sx, innerWidth - 120)) + 'px';
+            el.style.top = Math.max(0, Math.min(oy + e.clientY - sy, innerHeight - 60)) + 'px';
+        });
+        const end = () => {
+            if (!on) return;
+            on = false;
+            const r = el.getBoundingClientRect();
+            state.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
+            save();
+            swallowNextClick();
+        };
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
+    }
+
+    // 面板最小尺寸：再小就不好看也不好点了
+    const MIN_W = 260;
+    const MIN_H = 240;
+
+    // 面板尺寸必须用 !important 的内联样式，否则手机会被 body.mufy-mobile 里那套
+    // width/height !important 规则压回去，缩放手柄就变成摆设
+    function setPanelRect(el, rect) {
+        const w = Math.max(MIN_W, Math.min(rect.width, Math.max(MIN_W, innerWidth - 8)));
+        const h = Math.max(MIN_H, Math.min(rect.height, Math.max(MIN_H, innerHeight - 8)));
+        const l = Math.max(-2, Math.min(rect.left, innerWidth - 40));
+        const t = Math.max(0, Math.min(rect.top, innerHeight - 40));
+        el.style.setProperty('left', l + 'px', 'important');
+        el.style.setProperty('top', t + 'px', 'important');
+        el.style.setProperty('width', w + 'px', 'important');
+        el.style.setProperty('height', h + 'px', 'important');
+        el.style.setProperty('right', 'auto', 'important');
+        el.style.setProperty('bottom', 'auto', 'important');
+        el.style.setProperty('max-height', 'none', 'important');
+    }
+
+    function clearPanelRect(el) {
+        ['left', 'top', 'width', 'height', 'right', 'bottom', 'max-height'].forEach(p => el.style.removeProperty(p));
+    }
+
+    function makeResizable(el, handle) {
+        let on = false, sx = 0, sy = 0, w = 0, h = 0, l = 0, t = 0;
+
+        function start(cx, cy) {
+            if (on) return;
+            on = true;
+            userDragged = true;
+            const r = el.getBoundingClientRect();
+            l = r.left; t = r.top; w = r.width; h = r.height; sx = cx; sy = cy;
+            // 先钉成明确像素：手机皮里 width/height 是 auto / calc，不钉住就改不动
+            el.style.setProperty('width', Math.round(w) + 'px', 'important');
+            el.style.setProperty('height', Math.round(h) + 'px', 'important');
+            el.style.setProperty('left', Math.round(l) + 'px', 'important');
+            el.style.setProperty('top', Math.round(t) + 'px', 'important');
+            el.style.setProperty('right', 'auto', 'important');
+            el.style.setProperty('bottom', 'auto', 'important');
+            el.style.setProperty('max-height', 'none', 'important');
+            // 拖拽期间让 iframe 不吃指针事件，否则鼠标划过预览区就断线
+            el.classList.add('mf-resizing');
+        }
+
+        function move(cx, cy) {
+            if (!on) return;
+            const nw = Math.round(Math.min(Math.max(MIN_W, w + cx - sx), Math.max(MIN_W, innerWidth - l - 4)));
+            const nh = Math.round(Math.min(Math.max(MIN_H, h + cy - sy), Math.max(MIN_H, innerHeight - t - 4)));
+            el.style.setProperty('width', nw + 'px', 'important');
+            el.style.setProperty('height', nh + 'px', 'important');
+            const st = el.querySelector('.mf-status');
+            if (st && !st.dataset.backup) {
+                st.dataset.backup = st.textContent;
+                st.textContent = '缩放到 ' + nw + ' × ' + nh;
+            } else if (st) {
+                st.textContent = '缩放到 ' + nw + ' × ' + nh;
+            }
+        }
+
+        function end() {
+            if (!on) return;
+            on = false;
+            el.classList.remove('mf-resizing');
+            const st = el.querySelector('.mf-status');
+            if (st && st.dataset.backup) {
+                st.textContent = st.dataset.backup;
+                delete st.dataset.backup;
+            }
+            const r = el.getBoundingClientRect();
+            state.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
+            save();
+            render();
+            swallowNextClick();
+        }
+
+        // 1) 指针事件（鼠标 + 触屏都覆盖）
+        handle.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            start(e.clientX, e.clientY);
+            try { handle.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        // 2) 鼠标兜底：有些环境 pointermove 会被 iframe / 模拟器吃掉
+        handle.addEventListener('mousedown', (e) => {
+            if (on || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            start(e.clientX, e.clientY);
+        });
+        // 3) 移动/松开都挂到 window 上，鼠标划到哪里都不会断
+        window.addEventListener('pointermove', (e) => { if (on) { move(e.clientX, e.clientY); e.preventDefault(); } }, true);
+        window.addEventListener('pointerup', () => { if (on) end(); }, true);
+        window.addEventListener('pointercancel', () => { if (on) end(); }, true);
+        window.addEventListener('mousemove', (e) => { if (on) { move(e.clientX, e.clientY); e.preventDefault(); } }, true);
+        window.addEventListener('mouseup', () => { if (on) end(); }, true);
+
+        // 触屏（pointer 事件不可用时兜底）
+        handle.addEventListener('touchstart', (e) => {
+            if (on || !e.touches[0]) return;
+            e.preventDefault();
+            e.stopPropagation();
+            start(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+        window.addEventListener('touchmove', (e) => {
+            if (!on || !e.touches[0]) return;
+            e.preventDefault();
+            move(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false, capture: true });
+        window.addEventListener('touchend', () => { if (on) end(); }, true);
+        window.addEventListener('touchcancel', () => { if (on) end(); }, true);
+    }
+
+    function buildFab() {
+        if (document.getElementById(FAB_ID)) return;
+        const fab = document.createElement('div');
+        fab.id = FAB_ID;
+        fab.title = 'willbedark 实时预览';
+        fab.textContent = 'M';
+        fab.addEventListener('click', (e) => { e.stopPropagation(); togglePanel(); });
+        document.body.appendChild(fab);
+    }
+
+    function openPanel() {
+        buildPanel();
+        const el = document.getElementById(PANEL_ID);
+        el.classList.add('mf-show');
+        document.getElementById(FAB_ID)?.classList.add('mf-fab-on');
+        state.open = true; save();
+        setTimeout(() => { render(); syncChatCss(); }, 120);
+    }
+
+    function closePanel() {
+        document.getElementById(PANEL_ID)?.classList.remove('mf-show');
+        document.getElementById(FAB_ID)?.classList.remove('mf-fab-on');
+        state.open = false; save();
+    }
+
+    function togglePanel() {
+        const el = document.getElementById(PANEL_ID);
+        if (el && el.classList.contains('mf-show')) closePanel();
+        else openPanel();
+    }
+
+    // 把 state 里的面板状态画回界面（切聊天 / 恢复状态时用）
+    function applyPanelState() {
+        const el = document.getElementById(PANEL_ID);
+        if (!el) return;
+        const modeBtn = el.querySelector('[data-act="mode"]');
+        const themeBtn = el.querySelector('[data-act="theme"]');
+        if (modeBtn) modeBtn.textContent = state.mode === 'raw' ? 'HTML' : '对话';
+        if (themeBtn) themeBtn.textContent = state.theme === 'light' ? '☀' : '☾';
+        const cssArea = el.querySelector('.mf-css');
+        if (cssArea && cssArea.value !== state.userCss) cssArea.value = state.userCss;
+        if (state.rect) setPanelRect(el, state.rect);
+        else clearPanelRect(el);
+        el.classList.toggle('mf-show', !!state.open);
+        document.getElementById(FAB_ID)?.classList.toggle('mf-fab-on', !!state.open);
+        if (state.open) render();
+        syncChatCss();
+    }
+
+    // 换聊天时：先把上一份状态存回去，再把当前聊天自己那份取出来
+    function syncScope() {
+        const k = chatKey();
+        if (k === scopeKey) return;
+        if (scopeKey) state.scope[scopeKey] = snapPanel();
+        const seen = !!state.scope[k];
+        // 首次进入的聊天：面板是否开着沿用当前可见性，但位置、模式、CSS 都从干净状态开始
+        const snap = seen ? state.scope[k] : { open: !!state.open, rect: null, mode: 'chat', theme: state.theme, userCss: '' };
+        applySnap(snap);
+        scopeKey = k;
+        pruneScope();
+        save();
+        applyPanelState();
+    }
+
+    function editorOpen() {
+        const panel = document.getElementById('right-nav-panel');
+        if (!panel) return false;
+        return !panel.classList.contains('closedDrawer') && panel.offsetWidth > 0;
+    }
+
+    const WATCH_IDS = new Set(FIELDS.flatMap(f => f.ids).concat(NAME_IDS));
+
+    function attach() {
+        const onEdit = (e) => {
+            const t = e.target;
+            if (!t || !t.id || !WATCH_IDS.has(t.id)) return;
+            if (state.autoOpen && editorOpen() && !state.open) openPanel();
+            schedule();
+        };
+        document.addEventListener('input', onEdit, true);
+        document.addEventListener('change', onEdit, true);
+
+        let last = null;
+        setInterval(() => {
+            const open = editorOpen();
+            if (open === last) return;
+            last = open;
+            if (open) {
+                if (state.autoOpen) openPanel();
+                else schedule();
+            } else if (state.open && state.autoOpen && !userDragged) {
+                // 用户自己拖过面板就当他要用，不再自动收起
+                closePanel();
+            }
+        }, 400);
+
+        // 点小球：展开/收起这一条消息的按钮，同时把别的收起来
+        document.addEventListener('click', (e) => {
+            const ball = e.target.closest('.mfy-ball');
+            if (!ball) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const mes = ball.closest('.mes');
+            if (!mes) return;
+            const willOpen = !mes.classList.contains('mfy-btn-open');
+            document.querySelectorAll('#chat .mes.mfy-btn-open').forEach(m => m.classList.remove('mfy-btn-open'));
+            mes.classList.toggle('mfy-btn-open', willOpen);
+        }, true);
+    }
+
+    /* ---------- 扩展程序页：英文文案汉化（只改文字，不改结构/排版） ---------- */
+
+    const EXT_ZONES = ['#extensions_settings', '#extensions_settings2', '#extensionsMenu'];
+
+    const EXT_PHRASES = [
+        ["Prepended to every image prompt for this character (e.g. LoRAs, quality tags). Applies to this extension's pic prompts, and to all /sd prompts when \"Filter native /sd\" is enabled.",
+            '会加在该角色每条出图提示词的最前面（例如 LoRA、质量词）。对本扩展的出图提示词生效；打开「过滤原生 /sd」后，对所有 /sd 提示词也生效。'],
+        ['5 slots per character card. Only the active slot is injected via ', '每张角色卡 5 个槽位，只有当前选中的槽位会通过 '],
+        [' macro. Dot = slot has content.', ' 宏注入。圆点表示该槽位已填写内容。'],
+        ['Switched on or off per chat; each chat keeps its own library, even chats of the same character. Notebook of recurring locations, characters, outfits and objects, plus the image prompts caught in the last turn. Sent with the image prompt in Together, Separate and Standalone mode without extra API calls. The AI can only add entries with new names. Place ',
+            '按聊天单独开关；每个聊天各存一份库，同一角色的不同聊天也互不影响。它像一本笔记本，记下反复出现的场景、人物、服装和物品，以及上一轮抓到的出图提示词。在「合并 / 分开 / 独立」模式下会随出图提示词一起发送，不额外调用 API。AI 只能以新名称新增条目。把 '],
+        [' in the prompt to choose its position; otherwise it is appended. When disabled, nothing is injected.',
+            ' 放进提示词可指定位置；否则追加在末尾。关闭后不会注入任何内容。'],
+        ['Find trigger words and swap them in-place. Supports children (more specific variants that auto-win over parent). Click 👶 on a card to add a child.',
+            '查找触发词并就地替换。支持子级（更具体的变体，优先于父级生效）。点卡片上的 👶 即可添加子级。'],
+        ['0 = end of chat', '0 = 对话末尾'],
+        ['Enable scene/character library for this chat', '为本聊天启用「场景 / 角色库」'],
+        ['None yet. Add one below.', '还没有任何条目，在下方添加。'],
+        ['ADD REPLACEMENT', '添加替换项'],
+        ['e.g. Sakura Tags', '例如：Sakura 标签'],
+        ['e.g. ', '例如：'],
+        ['Trigger words', '触发词'],
+        ['CHARACTER PROMPT', '角色提示词'],
+        ['CHAR PREFIX', '角色提示词前缀'],
+        ['SCENE/CHARACTER LIBRARY', '场景 / 角色库'],
+        ['REPLACEMENTS', '替换规则'],
+        ['Slot ', '槽位 '],
+        [' for ', ' 用于 '],
+        ['Prefix for ', '前缀 用于 '],
+        ['Message Actions', '消息操作'],
+    ];
+
+    const EXT_WORDS = {
+        a: '一个', an: '一个', the: '该', this: '本', that: '该', these: '这些', those: '那些',
+        of: '的', in: '在', on: '在', at: '在', to: '到', for: '用于', from: '来自', with: '附带',
+        by: '通过', as: '作为', into: '放入', over: '高于', under: '低于', between: '之间',
+        and: '和', or: '或', not: '不', no: '无', all: '全部', any: '任意', each: '每个', every: '每个',
+        per: '每', some: '一些', more: '更多', less: '更少', only: '仅', also: '也', but: '但',
+        is: '是', are: '是', was: '曾是', be: '为', can: '可以', will: '将', may: '可能', must: '必须', should: '应当',
+        use: '使用', used: '已使用', using: '使用', add: '添加', added: '已添加', remove: '移除', delete: '删除',
+        save: '保存', saved: '已保存', reset: '重置', reload: '重新加载', refresh: '刷新', apply: '应用',
+        enable: '启用', enabled: '已启用', disable: '停用', disabled: '已停用', toggle: '切换',
+        open: '打开', close: '关闭', show: '显示', hide: '隐藏', showAll: '全部显示', expand: '展开', collapse: '收起',
+        settings: '设置', setting: '设置', option: '选项', options: '选项', advanced: '高级', basic: '基础',
+        name: '名称', title: '标题', label: '标签', text: '文本', value: '值', values: '数值', type: '类型',
+        size: '尺寸', width: '宽度', height: '高度', length: '长度', depth: '插入深度', position: '插入位置',
+        prompt: '提示词', prompts: '提示词', negative: '负面', positive: '正面', prefix: '前缀', suffix: '后缀',
+        character: '角色', characters: '角色', char: '角色', persona: '用户人设', user: '用户', group: '群组',
+        scene: '场景', scenes: '场景', library: '库', memory: '记忆', chat: '聊天', chats: '聊天',
+        message: '消息', messages: '消息', history: '历史', turn: '轮', turns: '轮', last: '上一', first: '第一',
+        image: '图像', images: '图像', picture: '图片', photo: '图片', gallery: '画廊', media: '媒体', video: '视频',
+        model: '模型', models: '模型', api: '接口', key: '密钥', token: '令牌', tokens: '令牌', url: '地址',
+        server: '服务器', connection: '连接', request: '请求', response: '响应', timeout: '超时', retry: '重试',
+        temperature: '温度', seed: '种子', random: '随机', fixed: '固定', steps: '步数', sampler: '采样器',
+        scheduler: '调度器', scale: '比例', strength: '强度', quality: '质量', style: '风格', styles: '风格',
+        resolution: '分辨率', format: '格式', color: '颜色', theme: '主题', font: '字体', textarea: '文本框',
+        extension: '扩展', extensions: '扩展', script: '脚本', scripts: '脚本', macro: '宏', macros: '宏',
+        variable: '变量', variables: '变量', regex: '正则', preset: '预设', presets: '预设',
+        translation: '翻译', translate: '翻译', language: '语言', source: '源', target: '目标', output: '输出', input: '输入',
+        voice: '语音', audio: '音频', speed: '速度', pitch: '音调', volume: '音量', mute: '静音',
+        management: '管理', manager: '管理器', manage: '管理', editor: '编辑器', edit: '编辑', edited: '已编辑',
+        preview: '预览', generate: '生成', generated: '已生成', generation: '生成', send: '发送', sent: '已发送',
+        import: '导入', export: '导出', download: '下载', upload: '上传', copy: '复制', paste: '粘贴',
+        select: '选择', selected: '已选中', none: '无', default: '默认', custom: '自定义', manual: '手动',
+        automatic: '自动', auto: '自动', always: '始终', never: '从不', once: '一次', again: '再次',
+        current: '当前', new: '新建', old: '旧', original: '原始', native: '原生', filter: '过滤', filters: '过滤',
+        global: '全局', local: '本地', private: '私有', public: '公开',
+        replace: '替换', replacement: '替换项', replacements: '替换项', trigger: '触发', triggers: '触发',
+        click: '点击', card: '卡片', cards: '卡片', entry: '条目', entries: '条目', list: '列表', lists: '列表',
+        description: '说明', note: '备注', notes: '备注', help: '帮助', info: '信息', warning: '警告', error: '错误',
+        active: '启用中', inactive: '未启用', available: '可用', unavailable: '不可用', ready: '就绪', loading: '加载中',
+        total: '总计', count: '数量', number: '数量', index: '序号', id: 'ID', file: '文件', files: '文件', folder: '文件夹',
+        path: '路径', directory: '目录', storage: '存储', data: '数据', database: '数据库', cache: '缓存',
+        config: '配置', configuration: '配置', parameter: '参数', parameters: '参数', mode: '模式', modes: '模式',
+        together: '合并', separate: '分开', standalone: '独立', inline: '内联', block: '块',
+        search: '搜索', find: '查找', scan: '扫描', sync: '同步', update: '更新', updated: '已更新', install: '安装',
+        detail: '详情', details: '详情', infoPanel: '信息面板', panel: '面板',
+    };
+
+    function extZh(src) {
+        let out = src;
+        for (const [en, zh] of EXT_PHRASES) {
+            if (out.indexOf(en) !== -1) out = out.split(en).join(zh);
+        }
+        out = out.replace(/\b[A-Za-z][A-Za-z_-]*\b/g, (w) => EXT_WORDS[w.toLowerCase()] || w);
+        return out;
+    }
+
+    const EXT_SKIP = new Set(['PRE', 'CODE', 'TEXTAREA', 'SCRIPT', 'STYLE', 'INPUT']);
+    const EXT_DONE = new WeakSet();
+    let extLast = 0;
+
+    function translateExt() {
+        const now = Date.now();
+        if (now - extLast < 2000) return;      // 限制频率，别每个 tick 都扫一遍大树
+        extLast = now;
+        let budget = 800;                      // 单次最多处理 800 个文本节点，防止长卡顿
+        for (const z of EXT_ZONES) {
+            if (budget <= 0) break;
+            const root = document.querySelector(z);
+            if (!root) continue;
+            // 抽屉收起时不必折腾
+            if (root.getBoundingClientRect().height < 1) continue;
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+            let n = walker.nextNode();
+            while (n) {
+                if (EXT_DONE.has(n)) { n = walker.nextNode(); continue; }
+                if (budget-- <= 0) break;
+                const src = n.nodeValue;
+                const pn = n.parentNode ? n.parentNode.nodeName : '';
+                if (src && !EXT_SKIP.has(pn) && /[A-Za-z]{2,}/.test(src)) {
+                    const zh = extZh(src);
+                    if (zh !== src) n.nodeValue = zh;
+                }
+                EXT_DONE.add(n);
+                n = walker.nextNode();
+            }
+            root.querySelectorAll('[placeholder],[title]').forEach((el) => {
+                ['placeholder', 'title'].forEach((a) => {
+                    const v = el.getAttribute(a);
+                    if (v && /[A-Za-z]{2,}/.test(v)) {
+                        const zh = extZh(v);
+                        if (zh !== v) el.setAttribute(a, zh);
+                    }
+                });
+            });
+        }
+    }
+
+    /* ---------- 中文文案修补：让酒馆里几个叫法跟 mufy 语义对齐 ---------- */
+
+    const TEXT_MAP = {
+        '#PersonaManagement h3 span[data-i18n="Persona Management"]': '用户人设面具管理',
+        '#PersonaManagement h4[data-i18n="Connections"]': '选择绑定',
+        '#lock_persona_default div[data-i18n="Default"]': '全局默认',
+        '#lock_persona_to_char div[data-i18n="Character"]': '绑定角色',
+        '#lock_user_name div[data-i18n="Chat"]': '绑定聊天',
+    };
+
+    // 头像右边一列：图标行 → 为这个角色命名 → 标签 → 创作者注释
+    function ensureCreateRightCol() {
+        const avatarDiv = document.getElementById('avatar_div');
+        const avatarCtl = document.getElementById('avatar_controls');
+        if (!avatarDiv || !avatarCtl) return;
+        const nameDiv = document.getElementById('name_div');
+        const tagsDiv = document.getElementById('tags_div');
+        const notes = document.getElementById('spoiler_free_desc');
+        if (!nameDiv || !tagsDiv || !notes) return;
+
+        let col = document.getElementById('mf-right-col');
+        if (!col || !col.isConnected) {
+            col = document.createElement('div');
+            col.id = 'mf-right-col';
+            col.className = 'mf-right-col';
+            avatarDiv.appendChild(col);
+        }
+        const icons = avatarCtl.querySelector('.form_create_bottom_buttons_block');
+        if (icons && icons.parentElement !== col) col.appendChild(icons);
+        if (nameDiv.parentElement !== col) col.appendChild(nameDiv);
+        if (tagsDiv.parentElement !== col) col.appendChild(tagsDiv);
+        if (notes.parentElement !== col) col.appendChild(notes);
+    }
+
+    // 角色卡创建页：上面一排按钮改成「世界书 · 收藏 · 高级定义 · 创建角色」图标+文字圆角块，
+    // 「返回」挪到最上面 token 那一行的最左边。
+    function ensureCreateActions() {
+        const form = document.getElementById('form_create');
+        if (!form) return;
+        const world = document.getElementById('world_button');
+        const create = document.getElementById('create_button_label');
+        const fav = document.getElementById('favorite_button');
+        const adv = document.getElementById('advanced_div');
+        const anchor = document.getElementById('avatar_div');
+        if (!world || !create || !anchor || !anchor.parentElement) return;
+
+        let bar = document.getElementById('mf-create-actions');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'mf-create-actions';
+            bar.className = 'mf-create-actions';
+            anchor.parentElement.insertBefore(bar, anchor);
+        }
+
+        const dress = (el, cls, text) => {
+            if (!el) return;
+            el.classList.add('mf-ca-btn', cls);
+            if (!el.querySelector('.mf-ca-label')) {
+                const s = document.createElement('span');
+                s.className = 'mf-ca-label';
+                s.textContent = text;
+                el.appendChild(s);
+            }
+            if (el.getAttribute('title') !== text) el.setAttribute('title', text);
+        };
+        dress(world, 'mf-ca-world', '世界书');
+        dress(fav, 'mf-ca-fav', '收藏');
+        dress(adv, 'mf-ca-adv', '高级定义');
+        dress(create, 'mf-ca-create', '创建角色');
+
+        // 「更多…」下拉：外观改成同一排的圆角块，但保留原来的下拉功能，
+        // 只把「Link to World Info」这条摘掉（外面已经有世界书按钮了）
+        const moreLabel = document.querySelector('label[for="char-management-dropdown"]');
+        const moreSel = document.getElementById('char-management-dropdown');
+        if (moreLabel && moreSel) {
+            moreLabel.classList.remove('flex1', 'height100p');
+            moreLabel.classList.add('mf-ca-more');
+            if (moreLabel.getAttribute('title') !== '更多') moreLabel.setAttribute('title', '更多');
+            const first = moreSel.querySelector('option[value="default"]');
+            if (first && first.textContent.trim() !== '更多...') first.textContent = '更多...';
+            const worldOpt = moreSel.querySelector('option[id="set_character_world"]');
+            if (worldOpt && !worldOpt.disabled) {
+                worldOpt.disabled = true;
+                worldOpt.hidden = true;
+                worldOpt.style.display = 'none';
+            }
+        }
+
+        [world, fav, adv, moreLabel, create].filter(Boolean).forEach((el, i) => {
+            const cur = bar.children[i];
+            if (cur !== el) bar.insertBefore(el, cur || null);
+        });
+
+        // 返回：塞进 token 那一排的最左边
+        const back = document.getElementById('rm_button_back');
+        const info = document.getElementById('result_info');
+        if (back && info && back.parentElement !== info) {
+            back.classList.add('mf-ca-back');
+            info.insertBefore(back, info.firstChild);
+        }
+    }
+
+    function localizeUi() {
+        for (const [sel, text] of Object.entries(TEXT_MAP)) {            const el = document.querySelector(sel);
+            if (el && el.textContent.trim() !== text) el.textContent = text;
+        }
+
+        translateExt();
+        ensureCreateActions();
+        ensureCreateRightCol();
+
+        // 面具的「创建」按钮：去掉左边的问号图标，只留文字，并改名为「新建面具」
+        const createBtn = document.getElementById('create_dummy_persona');
+        if (createBtn) {
+            const icon = createBtn.querySelector('i');
+            if (icon) icon.remove();
+            const label = createBtn.querySelector('div');
+            if (label && label.textContent.trim() !== '新建面具') label.textContent = '新建面具';
+        }
+
+        const diag = document.getElementById('mufy-diag');
+        if (diag) {
+            const mesCount = document.querySelectorAll('#chat .mes').length;
+            const ballCount = document.querySelectorAll('#chat .mfy-ball').length;
+            diag.textContent = `自检：消息 ${mesCount} 条 · 小球 ${ballCount} 个`;
+        }
+    }
+
+    function boot() {
+        buildFab();
+        buildSettings();
+        attach();
+        syncScope();
+        syncSkin();
+        syncLayout();
+        syncMsgActions();
+        guardWorldSave();
+        watchMessages();
+        localizeUi();
+        setInterval(localizeUi, 2000);
+        if (state.open) openPanel();
+        syncChatCss();
+        setTimeout(ensureHomeMore, 400);
+        // 版式模式下：资料栏随角色/会话变化刷新，图标栏高亮跟着抽屉状态
+        setInterval(() => {
+            if (!state.layout) return;
+            syncRailActive();
+            fillRail();
+        }, 1500);
+        setInterval(() => {
+            if (!state.layout) return;
+            refreshProfile();
+            refreshMobileBar();
+            ensureHomeMore();
+            if (document.body.classList.contains('mufy-mobile')) syncBnav();
+        }, 2500);
+        // 弹窗开/关要立刻反映到底部导航上，别等 2.5 秒那一轮
+        setInterval(syncModalState, 400);
+        // 换了聊天 / 换了角色，就把那一份自己的预览面板状态取出来
+        setInterval(syncScope, 700);
+        let rt = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(rt);
+            rt = setTimeout(syncMobile, 180);
+        });
+        bindTempEvents();
+        setInterval(() => {
+            if (!state.msgActions) return;
+            if (document.querySelectorAll('#chat .mes').length !== document.querySelectorAll('#chat .mfy-ball').length) addBalls();
+        }, 2000);
+        console.log('[willbedark 工作台] 已加载');
+    }
+
+    let tries = 0;
+    const wait = setInterval(() => {
+        tries++;
+        if (document.getElementById('right-nav-panel') || tries > 200) {
+            clearInterval(wait);
+            boot();
+        }
+    }, 150);
+})();

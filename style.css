@@ -1,0 +1,1664 @@
+/* =========================================================
+   Mufy 工作台 —— 面板样式 + Mufy 皮肤（皮肤只在 body.mufy-skin 生效）
+   ========================================================= */
+
+/* ---------- 1. 实时预览面板 ---------- */
+#mufy-preview-panel {
+    position: fixed;
+    left: 28px;
+    top: 76px;
+    width: min(620px, 46vw);
+    height: 66vh;
+    min-width: 280px;
+    min-height: 260px;
+    display: none;
+    flex-direction: column;
+    background: #101016;
+    border: 1px solid rgba(255, 255, 255, .09);
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .6);
+    z-index: 20000;
+    overflow: hidden;
+    color: #e6e6ef;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+#mufy-preview-panel.mf-show { display: flex; }
+
+#mufy-preview-panel .mf-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #15151d;
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+    cursor: grab;
+    flex: 0 0 auto;
+}
+
+#mufy-preview-panel .mf-title { font-size: 13px; font-weight: 600; letter-spacing: .3px; }
+#mufy-preview-panel .mf-status {
+    font-size: 11px; color: #7d7d92; flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#mufy-preview-panel .mf-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+#mufy-preview-panel .mf-btn {
+    min-width: 26px; height: 24px; padding: 0 7px;
+    font-size: 12px; line-height: 1;
+    color: #cfcfdd; background: #1f1f29;
+    border: 1px solid rgba(255, 255, 255, .08);
+    border-radius: 7px; cursor: pointer;
+}
+#mufy-preview-panel .mf-btn:hover { background: #2b2b38; color: #fff; }
+#mufy-preview-panel .mf-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#mufy-preview-panel .mf-css-wrap {
+    padding: 8px; background: #131320;
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+}
+#mufy-preview-panel .mf-css {
+    width: 100%; height: 96px; resize: vertical; padding: 8px;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px; line-height: 1.55; color: #d3d3e0;
+    background: #0d0d14; border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 8px; outline: none;
+}
+#mufy-preview-panel .mf-frame {
+    flex: 1; width: 100%; min-height: 0; border: 0; background: #0f0f14;
+}
+#mufy-preview-panel .mf-foot {
+    display: flex; flex-wrap: wrap; gap: 4px 14px;
+    padding: 6px 10px 6px 10px;
+    padding-right: 32px;
+    background: #15151d;
+    border-top: 1px solid rgba(255, 255, 255, .07);
+    flex: 0 0 auto;
+}
+#mufy-preview-panel .mf-chk {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11px; color: #9a9aae; cursor: pointer; margin: 0;
+}
+#mufy-preview-panel .mf-chk input { margin: 0; }
+/* 右下角最角落的缩放手柄：按住可以同时改宽和高 */
+#mufy-preview-panel .mf-resize {
+    position: absolute; right: 0; bottom: 0;
+    width: 30px; height: 30px;
+    display: flex; align-items: flex-end; justify-content: flex-end;
+    padding: 0 5px 5px 0;
+    box-sizing: border-box;
+    cursor: nwse-resize;
+    touch-action: none;
+    -webkit-user-select: none; user-select: none;
+    z-index: 9;
+    border-bottom-right-radius: 13px;
+    background: linear-gradient(135deg, transparent 62%, rgba(255, 255, 255, .06) 62%);
+}
+/* 拖动期间：iframe 不许抢指针事件，否则鼠标划过预览区就断线 */
+#mufy-preview-panel.mf-resizing { user-select: none; }
+#mufy-preview-panel.mf-resizing .mf-frame,
+#mufy-preview-panel.mf-resizing .mf-css { pointer-events: none; }
+#mufy-preview-panel.mf-resizing .mf-resize { background: linear-gradient(135deg, transparent 55%, rgba(124, 92, 255, .3) 55%); }
+#mufy-preview-panel .mf-resize::after {
+    content: "";
+    width: 12px; height: 12px;
+    background: repeating-linear-gradient(to bottom right,
+        transparent 0 3px,
+        rgba(168, 168, 198, .65) 3px 4px,
+        transparent 4px 7px);
+}
+#mufy-preview-panel .mf-resize:hover {
+    background: linear-gradient(135deg, transparent 58%, rgba(124, 92, 255, .22) 58%);
+}
+#mufy-preview-panel .mf-resize:hover::after {
+    background: repeating-linear-gradient(to bottom right,
+        transparent 0 3px,
+        rgba(180, 160, 255, .95) 3px 4px,
+        transparent 4px 7px);
+}
+
+#mufy-fab {
+    position: fixed; right: 18px; bottom: 88px;
+    width: 42px; height: 42px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: 700; color: #fff;
+    background: linear-gradient(140deg, #7c5cff, #9a6cff);
+    border-radius: 50%;
+    box-shadow: 0 6px 18px rgba(110, 80, 255, .45);
+    cursor: pointer; user-select: none; z-index: 19999;
+}
+#mufy-fab:hover { filter: brightness(1.08); }
+#mufy-fab.mf-fab-on { opacity: 0; pointer-events: none; }
+
+/* ---------- 2. Mufy 皮肤 ---------- */
+body.mufy-skin {
+    --mfy-bg: #0b0b0f;
+    --mfy-panel: #12121a;
+    --mfy-line: rgba(255, 255, 255, .08);
+    --mfy-line-soft: rgba(255, 255, 255, .05);
+    --mfy-text: #eaeaF2;
+    --mfy-dim: #8b8b9e;
+    --mfy-accent: #7c5cff;
+
+    --SmartThemeBodyColor: #eaeaf2;
+    --SmartThemeEmColor: #8b8b9e;
+    --SmartThemeUnderlineColor: #7c5cff;
+    --SmartThemeQuoteColor: #a898ff;
+    --SmartThemeFastUIBGColor: rgba(14, 14, 20, .78);
+    --SmartThemeBlurTintColor: rgba(13, 13, 19, .9);
+    --SmartThemeChatTintColor: rgba(10, 10, 14, .94);
+    --SmartThemeUserMesBlurTintColor: rgba(56, 42, 110, .5);
+    --SmartThemeBotMesBlurTintColor: rgba(23, 23, 31, .78);
+    --SmartThemeBlurStrength: 8px;
+    --SmartThemeShadowColor: rgba(0, 0, 0, .62);
+    --SmartThemeBorderColor: rgba(255, 255, 255, .085);
+
+    --topBarBlockSize: 52px;
+    --bottomFormBlockSize: 44px;
+
+    background-color: var(--mfy-bg);
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    color: var(--mfy-text);
+}
+
+/* 背景图压暗，接近 mufy 那种人物图垫底的深色画面 */
+body.mufy-skin #background_image { filter: brightness(.34) saturate(.9); }
+
+/* 顶部：图标做成圆点，去掉方块感 */
+body.mufy-skin #top-bar { background: transparent; }
+body.mufy-skin #top-settings-holder {
+    align-items: center;
+    gap: 2px;
+    height: var(--topBarBlockSize);
+    padding: 0 6px;
+}
+body.mufy-skin .drawer-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--mfy-dim);
+    transition: background .15s, color .15s;
+}
+body.mufy-skin .drawer-icon:hover {
+    background: rgba(255, 255, 255, .07);
+    color: var(--mfy-text);
+}
+body.mufy-skin .drawer-icon.openIcon { color: var(--mfy-accent); }
+
+/* 抽屉面板：深色圆角卡片 */
+body.mufy-skin .drawer-content {
+    background: var(--mfy-panel) !important;
+    border: 1px solid var(--mfy-line);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .6);
+}
+
+/* 按钮：柔和圆角 + 紫色高亮 */
+body.mufy-skin .menu_button {
+    border-radius: 8px;
+    border: 1px solid var(--mfy-line);
+    background-color: rgba(255, 255, 255, .04);
+    color: var(--mfy-text);
+    filter: none;
+    transition: background .15s, border-color .15s;
+}
+body.mufy-skin .menu_button:hover {
+    background-color: rgba(124, 92, 255, .18);
+    border-color: rgba(124, 92, 255, .45);
+}
+body.mufy-skin .menu_button.toggleEnabled,
+body.mufy-skin .menu_button.toggleEnabled:hover {
+    background-color: var(--mfy-accent);
+    border-color: var(--mfy-accent);
+    color: #fff;
+}
+
+/* 输入区：悬浮胶囊 */
+body.mufy-skin #send_form {
+    border-radius: 22px;
+    border: 1px solid var(--mfy-line);
+    background: rgba(20, 20, 27, .92) !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+    padding: 6px 8px 6px 14px;
+    transition: border-color .15s;
+}
+body.mufy-skin #send_form:focus-within {
+    border-color: rgba(124, 92, 255, .55);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .5), 0 0 0 2px rgba(124, 92, 255, .14);
+}
+body.mufy-skin #send_textarea {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: var(--mfy-text);
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 6px 2px;
+}
+body.mufy-skin #leftSendForm > div,
+body.mufy-skin #rightSendForm > div {
+    border-radius: 50%;
+    transition: color .15s, background .15s;
+}
+body.mufy-skin #rightSendForm > div:hover,
+body.mufy-skin #leftSendForm > div:hover {
+    color: var(--mfy-accent);
+    background: rgba(124, 92, 255, .14);
+}
+
+/* 消息气泡 */
+body.mufy-skin .mes {
+    margin: 4px 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--mfy-line-soft);
+    border-radius: 16px;
+    box-shadow: none;
+    transition: border-color .15s, background-color .15s;
+}
+body.mufy-skin .mes:hover { border-color: var(--mfy-line); }
+body.mufy-skin .mes[is_user="true"] { border-color: rgba(124, 92, 255, .3); }
+body.mufy-skin .mes_text {
+    font-size: 14.5px;
+    line-height: 1.72;
+    padding: 2px 0;
+}
+body.mufy-skin .ch_name {
+    align-items: center;
+}
+body.mufy-skin .ch_name .name_text {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: .2px;
+    color: var(--mfy-text);
+    opacity: .92;
+}
+body.mufy-skin .mes_buttons .mes_button { color: var(--mfy-dim); }
+body.mufy-skin .mes_buttons .mes_button:hover { color: var(--mfy-accent); }
+body.mufy-skin .mes_avatar img { border-radius: 10px; }
+
+/* 角色列表 */
+body.mufy-skin .character_select,
+body.mufy-skin .group_select {
+    border-radius: 12px;
+    border: 1px solid var(--mfy-line-soft);
+    background: rgba(255, 255, 255, .03);
+    transition: border-color .15s, background .15s;
+}
+body.mufy-skin .character_select:hover,
+body.mufy-skin .group_select:hover {
+    border-color: rgba(124, 92, 255, .4);
+    background: rgba(124, 92, 255, .08);
+}
+
+/* 输入框 / 下拉 / 弹窗 */
+body.mufy-skin .text_pole,
+body.mufy-skin textarea.text_pole,
+body.mufy-skin select.text_pole {
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid var(--mfy-line);
+    border-radius: 8px;
+    color: var(--mfy-text);
+}
+body.mufy-skin .text_pole:focus {
+    border-color: rgba(124, 92, 255, .55);
+    box-shadow: 0 0 0 2px rgba(124, 92, 255, .14);
+    outline: none;
+}
+body.mufy-skin .popup {
+    background: var(--mfy-panel);
+    border: 1px solid var(--mfy-line);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .6);
+}
+
+/* 滚动条：细、低调 */
+body.mufy-skin ::-webkit-scrollbar { width: 8px; height: 8px; }
+body.mufy-skin ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, .14);
+    border-radius: 8px;
+}
+body.mufy-skin ::-webkit-scrollbar-thumb:hover { background: rgba(124, 92, 255, .5); }
+body.mufy-skin ::-webkit-scrollbar-track { background: transparent; }
+
+/* 强调色统一：链接、选中项 */
+body.mufy-skin a { color: var(--mfy-accent); }
+body.mufy-skin .selected,
+body.mufy-skin .list-group-item.active {
+    background: rgba(124, 92, 255, .16) !important;
+    border-color: rgba(124, 92, 255, .4) !important;
+}
+
+/* =========================================================
+   3. Mufy 版式：左侧竖图标栏 + 右侧角色资料栏（body.mufy-layout）
+   ========================================================= */
+body.mufy-layout {
+    --mfy-rail: 76px;
+    --mfy-side: 300px;
+}
+
+/* 原来横在顶部的图标条：隐藏按钮，但保留容器，抽屉面板还要靠它定位 */
+body.mufy-layout #top-bar { display: none !important; }
+body.mufy-layout #top-settings-holder {
+    display: block !important;
+    position: relative;
+    width: 100% !important;
+    height: 0 !important;
+    margin: 0 !important;
+}
+body.mufy-layout #top-settings-holder .drawer { display: block; height: 0; }
+body.mufy-layout #top-settings-holder .drawer-toggle { display: none !important; }
+
+/* 抽屉面板改成浮动卡片，从图标栏右侧滑出 */
+body.mufy-layout .drawer-content {
+    position: fixed !important;
+    top: 14px !important;
+    left: calc(var(--mfy-rail) + 12px) !important;
+    right: auto !important;
+    margin: 0 !important;
+    width: min(540px, calc(100vw - var(--mfy-rail) - 40px)) !important;
+    height: auto !important;
+    max-height: calc(100vh - 28px) !important;
+    overflow-y: auto !important;
+    border-radius: 16px !important;
+    border: 1px solid rgba(255, 255, 255, .08) !important;
+    background: #12121a !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .6) !important;
+    z-index: 5200;
+}
+/* 角色管理（编辑角色卡那个）贴右侧，不遮住聊天主体 */
+body.mufy-layout #right-nav-panel {
+    left: auto !important;
+    right: calc(var(--mfy-side) + 12px) !important;
+    width: min(560px, calc(100vw - var(--mfy-side) - 40px)) !important;
+}
+
+/* 左侧图标栏 */
+#mufy-rail {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: var(--mfy-rail);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 0 18px;
+    box-sizing: border-box;
+    background: rgba(9, 9, 13, .92);
+    border-right: 1px solid rgba(255, 255, 255, .07);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 6000;
+}
+#mufy-rail .mf-rail-logo {
+    width: 42px; height: 42px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: 800; color: #fff;
+    background: linear-gradient(140deg, #7c5cff, #a075ff);
+    border-radius: 14px;
+    box-shadow: 0 6px 18px rgba(110, 80, 255, .4);
+    cursor: pointer;
+    margin-bottom: 10px;
+    flex: 0 0 auto;
+}
+#mufy-rail .mf-rail-logo:hover { filter: brightness(1.1); }
+#mufy-rail .mf-rail-items {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+#mufy-rail .mf-rail-btn {
+    width: 44px; height: 44px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 14px;
+    color: #8b8b9e;
+    font-size: 17px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+    flex: 0 0 auto;
+}
+#mufy-rail .mf-rail-btn:hover { background: rgba(255, 255, 255, .07); color: #eaeaf2; }
+#mufy-rail .mf-rail-btn.mf-rail-active {
+    background: rgba(124, 92, 255, .18);
+    color: #b3a3ff;
+}
+#mufy-rail .mf-rail-btn.mf-rail-bottom { margin-top: auto; }
+
+/* 右侧角色资料栏 */
+#mufy-profile {
+    position: fixed;
+    right: 0;
+    top: 0;
+    width: var(--mfy-side);
+    height: 100vh;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: #0d0d12;
+    border-left: 1px solid rgba(255, 255, 255, .07);
+    z-index: 6000;
+    scrollbar-width: thin;
+}
+#mufy-profile .mf-pf-cover {
+    position: relative;
+    height: 300px;
+    background: #14141c center/cover no-repeat;
+}
+#mufy-profile .mf-pf-cover.mf-pf-noimg { background: linear-gradient(160deg, #241a3d, #12121a); }
+#mufy-profile .mf-pf-fade {
+    position: absolute; inset: 0;
+    background: linear-gradient(to bottom, rgba(13, 13, 18, .1) 40%, rgba(13, 13, 18, .96) 100%);
+}
+#mufy-profile .mf-pf-avatar {
+    position: absolute;
+    left: 18px;
+    bottom: -22px;
+    width: 64px; height: 64px;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 2px solid #0d0d12;
+    background: #1c1c26;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px; font-weight: 700; color: #eaeaf2;
+}
+#mufy-profile .mf-pf-avatar img { width: 100%; height: 100%; object-fit: cover; }
+#mufy-profile .mf-pf-body { padding: 32px 18px 22px; }
+#mufy-profile .mf-pf-name {
+    font-size: 19px; font-weight: 700; color: #fff;
+    letter-spacing: .3px; word-break: break-word;
+}
+#mufy-profile .mf-pf-sub { font-size: 12px; color: #8b8b9e; margin-top: 4px; }
+#mufy-profile .mf-pf-tags {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+}
+#mufy-profile .mf-pf-tags span {
+    font-size: 11px; line-height: 1;
+    padding: 5px 9px;
+    border-radius: 999px;
+    color: #b3a3ff;
+    background: rgba(124, 92, 255, .16);
+    border: 1px solid rgba(124, 92, 255, .28);
+}
+#mufy-profile .mf-pf-sec { margin-top: 18px; }
+#mufy-profile .mf-pf-sec h4 {
+    font-size: 12px; font-weight: 600; color: #8b8b9e;
+    margin: 0 0 8px; letter-spacing: .4px;
+}
+#mufy-profile .mf-pf-desc {
+    font-size: 13px; line-height: 1.72;
+    color: #cfcfdb;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 260px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+#mufy-profile .mf-pf-acts {
+    display: flex; flex-direction: column; gap: 8px; margin-top: 18px;
+}
+#mufy-profile .mf-pf-btn {
+    text-align: center;
+    padding: 10px 0;
+    border-radius: 12px;
+    font-size: 13px; font-weight: 600;
+    color: #fff;
+    background: linear-gradient(140deg, #7c5cff, #9878ff);
+    cursor: pointer;
+    transition: filter .15s;
+}
+#mufy-profile .mf-pf-btn:hover { filter: brightness(1.08); }
+#mufy-profile .mf-pf-btn.ghost {
+    background: rgba(255, 255, 255, .05);
+    border: 1px solid rgba(255, 255, 255, .1);
+    color: #d6d6e2;
+}
+#mufy-profile .mf-pf-top {
+    position: sticky;
+    top: 0;
+    height: 0;
+    z-index: 2;
+    display: flex;
+    justify-content: flex-end;
+}
+#mufy-profile .mf-pf-hide {
+    margin: 10px 10px 0 0;
+    width: 28px; height: 28px;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    color: #cfcfdb;
+    background: rgba(255, 255, 255, .08);
+    border: 1px solid rgba(255, 255, 255, .1);
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+}
+#mufy-profile .mf-pf-hide:hover { background: rgba(124, 92, 255, .3); color: #fff; }
+
+/* 资料栏收起后，右边缘留一个小把手 */
+body.mufy-layout.mufy-side-hidden #mufy-profile { display: none !important; }
+#mufy-side-toggle {
+    position: fixed;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 54px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: #b3a3ff;
+    background: rgba(124, 92, 255, .2);
+    border: 1px solid rgba(124, 92, 255, .3);
+    border-right: none;
+    border-radius: 12px 0 0 12px;
+    cursor: pointer;
+    z-index: 6100;
+}
+body.mufy-layout.mufy-side-hidden #mufy-side-toggle { display: flex; }
+
+/* 聊天主体让位给两条边栏 */
+body.mufy-layout #sheld {
+    inset: 0 var(--mfy-side) 0 var(--mfy-rail) !important;
+    left: var(--mfy-rail) !important;
+    right: var(--mfy-side) !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    height: auto !important;
+    max-height: 100vh !important;
+    padding: 10px 0 4px;
+    box-sizing: border-box;
+}
+body.mufy-layout.mufy-side-hidden #sheld { right: 0 !important; }
+
+/* 聊天区：角色立绘压暗打底，像 mufy 那样 */
+body.mufy-layout #chat {
+    background-color: rgba(10, 10, 14, .9);
+    background-image: linear-gradient(rgba(9, 9, 13, .78), rgba(9, 9, 13, .94)),
+                      var(--mfy-char-bg, none);
+    background-size: cover, cover;
+    background-position: center top, center top;
+    background-repeat: no-repeat, no-repeat;
+    background-attachment: scroll, fixed;
+}
+
+body.mufy-layout #mufy-fab { right: calc(var(--mfy-side) + 16px); }
+body.mufy-layout.mufy-side-hidden #mufy-fab { right: 16px; }
+body.mufy-layout #form_sheld { padding: 0 4px; }
+
+/* 窄屏兜底：放不下就退回单栏 */
+@media (max-width: 1100px) {
+    body.mufy-layout #mufy-profile { display: none; }
+    body.mufy-layout #sheld { right: 0 !important; }
+    body.mufy-layout #right-nav-panel { right: 12px !important; }
+}
+@media (max-width: 820px) {
+    body.mufy-layout #mufy-rail { display: none; }
+    body.mufy-layout #sheld { left: 0 !important; }
+}
+
+/* =========================================================
+   4. 消息按钮：收成一个小球，点开才横排展开（body.mufy-msgactions）
+   ========================================================= */
+body.mufy-msgactions .mes {
+    position: relative;
+}
+body.mufy-msgactions .mes .mes_buttons {
+    display: none !important;
+}
+/* 展开时：按钮条和小球同一排，横向单行不换行 */
+body.mufy-msgactions .mes.mfy-btn-open .mes_buttons {
+    display: flex !important;
+    opacity: 1 !important;
+    position: absolute;
+    left: auto;
+    right: 30px;
+    bottom: -24px;
+    z-index: 26;
+    height: 20px;
+    align-items: center;
+    flex-wrap: nowrap !important;
+    justify-content: flex-end;
+    gap: 1px;
+    padding: 0 2px;
+    border-radius: 10px;
+    background: rgba(18, 18, 26, .86);
+    border: 1px solid rgba(255, 255, 255, .08);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+    backdrop-filter: none;
+    max-width: calc(100% - 40px);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+body.mufy-msgactions .mes.mfy-btn-open .mes_button {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    line-height: 1;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    opacity: .9 !important;
+}
+body.mufy-msgactions .mes.mfy-btn-open {
+    margin-bottom: 34px !important;
+}
+body.mufy-msgactions .mes .mes_block:has(.edit_textarea) .mfy-ball {
+    display: none !important;
+}
+/* 进入编辑状态时（出现编辑框）按钮照旧隐藏，只剩编辑用的保存/取消 */
+body.mufy-msgactions .mes .mes_block:has(.edit_textarea) .mes_buttons {
+    display: none !important;
+}
+
+/* 小球：挂在气泡卡片的「外面」正下方，不压正文、不压其他按钮 */
+body.mufy-msgactions #chat .mes {
+    overflow: visible !important;
+    margin-bottom: 30px !important;
+}
+#chat .mfy-ball {
+    position: absolute;
+    right: 8px;
+    bottom: -24px;
+    margin: 0;
+    z-index: 25;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    line-height: 1;
+    color: #d6d6e2;
+    background: rgba(255, 255, 255, .10);
+    border: 1px solid rgba(255, 255, 255, .18);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+    cursor: pointer;
+    opacity: .75;
+    transition: opacity .15s, background .15s, color .15s;
+}
+#chat .mfy-ball:hover {
+    opacity: 1;
+    background: rgba(124, 92, 255, .2);
+    color: #c5b8ff;
+    border-color: rgba(124, 92, 255, .35);
+}
+#chat .mes.mfy-btn-open .mfy-ball {
+    opacity: 1;
+    color: #b3a3ff;
+    background: rgba(124, 92, 255, .22);
+    border-color: rgba(124, 92, 255, .38);
+}
+
+/* =========================================================
+   5. 临时角色气泡（#mufy-temp）：只活在当前页面，不写进聊天记录
+   ========================================================= */
+#mufy-temp {
+    display: flex;
+    gap: 10px;
+    margin: 12px 2px 18px;
+    align-items: flex-start;
+}
+#mufy-temp .mf-tmp-avatar {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #1c1c26;
+    border: 1px solid rgba(255, 255, 255, .1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: #cfcfdb;
+}
+#mufy-temp .mf-tmp-avatar img { width: 100%; height: 100%; object-fit: cover; }
+#mufy-temp .mf-tmp-body {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 13px 12px;
+    border-radius: 14px;
+    border: 1px dashed rgba(124, 92, 255, .45);
+    background: rgba(124, 92, 255, .06);
+}
+#mufy-temp .mf-tmp-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+#mufy-temp .mf-tmp-name { font-size: 13px; font-weight: 600; color: #eaeaf2; }
+#mufy-temp .mf-tmp-tag {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    color: #b3a3ff;
+    background: rgba(124, 92, 255, .16);
+    border: 1px solid rgba(124, 92, 255, .28);
+}
+#mufy-temp .mf-tmp-x {
+    margin-left: auto;
+    font-size: 12px;
+    color: #8b8b9e;
+    cursor: pointer;
+}
+#mufy-temp .mf-tmp-x:hover { color: #fff; }
+#mufy-temp .mf-tmp-text {
+    min-height: 54px;
+    outline: none;
+    font-size: 14px;
+    line-height: 1.72;
+    color: #eaeaf2;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+#mufy-temp .mf-tmp-text:empty::before {
+    content: attr(data-ph);
+    color: #6f6f82;
+}
+
+/* =========================================================
+   6. 手机端版式（body.mufy-mobile，JS 按 768px 断点自动切换）
+      结构对齐 mufy 手机端：顶部细条（返回/头像/名字/更多）+ 全宽消息 + 底部胶囊输入
+   ========================================================= */
+body.mufy-mobile #mufy-rail,
+body.mufy-mobile #mufy-profile,
+body.mufy-mobile #mufy-side-toggle,
+body.mufy-mobile #mufy-fab {
+    display: none !important;
+}
+
+#mufy-mtop {
+    display: none;
+}
+body.mufy-mobile #mufy-mtop {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 54px;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    background: linear-gradient(180deg, rgba(11, 11, 15, .97), rgba(11, 11, 15, .74));
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+    font-family: inherit;
+}
+
+body.mufy-mobile #mufy-mtop .mf-mt-back {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    line-height: 1;
+    color: #d8d8e4;
+    background: rgba(255, 255, 255, .09);
+    border: 1px solid rgba(255, 255, 255, .12);
+    cursor: pointer;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-id {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+    cursor: pointer;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-ava {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #1c1c26;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: #cfc9ff;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-ava img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-txt {
+    min-width: 0;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-name {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #f0f0f7;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-tags {
+    font-size: 10.5px;
+    color: #8b8b9e;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-acts {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: #d8d8e4;
+    background: rgba(255, 255, 255, .07);
+    border: 1px solid rgba(255, 255, 255, .1);
+    cursor: pointer;
+}
+body.mufy-mobile #mufy-mtop .mf-mt-btn:first-child {
+    color: #cbbcff;
+    border-color: rgba(124, 92, 255, .35);
+    background: rgba(124, 92, 255, .16);
+}
+
+/* 聊天区：全宽，压在上边栏之下 */
+body.mufy-mobile #sheld {
+    inset: 54px 0 0 0 !important;
+}
+body.mufy-mobile #chat {
+    max-width: none !important;
+    width: auto !important;
+    padding: 10px 12px 6px !important;
+    scroll-padding-bottom: 12px;
+}
+body.mufy-mobile #chat .mes {
+    padding: 2px 0 !important;
+    margin-bottom: 30px;
+}
+body.mufy-mobile .mes .mes_text {
+    font-size: 14.5px;
+    line-height: 1.68;
+}
+body.mufy-mobile .mes_text p {
+    margin: 0 0 10px;
+}
+
+/* 消息小球：手机端靠右、更小 */
+body.mufy-mobile #chat .mfy-ball {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+    right: 6px;
+    bottom: -22px;
+    margin: 0;
+}
+body.mufy-mobile #chat .mes.mfy-btn-open .mes_buttons {
+    right: 27px;
+    bottom: -22px;
+    height: 20px;
+    padding: 0 2px;
+    border-radius: 10px;
+    max-width: calc(100% - 34px);
+}
+body.mufy-mobile #chat .mes.mfy-btn-open {
+    margin-bottom: 32px;
+}
+
+/* 底部输入：mufy 那种胶囊条 */
+body.mufy-mobile #send_form {
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom)) !important;
+    gap: 6px;
+    background: linear-gradient(180deg, rgba(11, 11, 15, 0), rgba(11, 11, 15, .92) 32%);
+}
+body.mufy-mobile #send_form > #nonQRFormButtons,
+body.mufy-mobile #leftSendForm,
+body.mufy-mobile #rightSendForm {
+    gap: 4px;
+}
+body.mufy-mobile #send_textarea {
+    font-size: 15px;
+    padding: 11px 14px !important;
+    border-radius: 22px !important;
+}
+body.mufy-mobile #form_sheld {
+    max-width: none;
+}
+body.mufy-mobile #send_but {
+    transform: scale(.95);
+}
+
+/* 所有抽屉：手机端不是弹窗，而是「切换到一整页」
+   body 是 position:fixed → fixed 子元素的包含块退化成 html（0 高、原点在页面顶部），
+   所以只能用 top:0 + height:100dvh 铺满，不能用 bottom 锚定。 */
+body.mufy-mobile .drawer-content,
+body.mufy-mobile #right-nav-panel,
+body.mufy-mobile #left-nav-panel {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: 0 !important;
+    bottom: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow-y: auto !important;
+    margin: 0 !important;
+    padding: 12px 14px 84px !important;
+    border-radius: 0 !important;
+    border: none !important;
+    background: #12121a !important;
+    box-shadow: none !important;
+    z-index: 2000 !important;
+}
+body.mufy-mobile .drawer-content::before {
+    content: '';
+    display: none;
+}
+
+/* 页面化时顶部的 mufy 顶栏让位给页面自己的标题 */
+body.mufy-mobile.mufy-page #mufy-mtop {
+    display: none !important;
+}
+
+/* 实时预览面板：手机端占满可用宽度 */
+body.mufy-mobile #mufy-panel {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    top: 62px !important;
+    max-height: calc(100vh - 76px);
+}
+body.mufy-mobile #mufy-panel .mf-panel-resize {
+    display: none;
+}
+
+/* ============ 7. 手机端底部导航（mufy 那条五按钮，任何页面都常驻） ============ */
+/* 酒馆的 body 是 position:fixed，子元素的包含块会被退化，bottom 锚定不可靠
+   （实测 rect.top=-122）。这里一律用视口单位：top:100dvh 是绝对长度，
+   再 translateY(-100%) 把自己顶上来，不依赖包含块高度、也不受页面滚动影响。 */
+#mufy-bnav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 100dvh;
+    bottom: auto;
+    transform: translateY(-100%);
+    z-index: 99999 !important;
+    height: calc(66px + env(safe-area-inset-bottom));
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 10px 18px calc(10px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    border-top: 1px solid rgba(255, 255, 255, .07);
+    background: linear-gradient(to top, rgba(11, 11, 15, .98) 45%, rgba(11, 11, 15, .93));
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    pointer-events: none;
+}
+
+#mufy-bnav .mf-bn-item {
+    pointer-events: auto;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 40px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    color: #a0a0a0;
+    cursor: pointer;
+    transition: background .3s ease, border-color .3s ease, color .3s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#mufy-bnav .mf-bn-item svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+}
+
+#mufy-bnav .mf-bn-dot {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: -9.5px;
+    width: 0;
+    height: 4px;
+    border-radius: 0 0 8px 8px;
+    background: #9e96e2;
+    transition: width .3s ease;
+}
+
+#mufy-bnav .mf-bn-item.on {
+    color: #fff;
+    border-color: #9e96e2;
+    background: linear-gradient(to right, #564cad, #8d7bd2);
+    box-shadow: 0 6px 18px rgba(124, 92, 255, .35);
+}
+
+#mufy-bnav .mf-bn-item.on .mf-bn-dot {
+    width: 25px;
+}
+
+#mufy-bnav.hide {
+    display: none;
+}
+
+/* 主页面：藏掉输入栏（mufy 主页面只有底部导航），并给聊天区留白 */
+body.mufy-mobile.mufy-welcome #send_form {
+    display: none !important;
+}
+
+/* 主页面不需要左上角的返回箭头（返回主页面就是再点一次 1 号按钮） */
+body.mufy-mobile.mufy-welcome .mf-mt-back {
+    display: none !important;
+}
+
+body.mufy-mobile.mufy-welcome #chat {
+    padding-bottom: 86px !important;
+}
+
+/* 聊天页：底部导航常驻，输入栏整体上抬让位 */
+body.mufy-mobile.mufy-bnav-on:not(.mufy-welcome):not(.mufy-page) #form_sheld {
+    margin-bottom: 78px !important;
+}
+
+body.mufy-mobile.mufy-bnav-on:not(.mufy-welcome):not(.mufy-page) #chat {
+    padding-bottom: 4px !important;
+}
+
+/* 主页面：最近聊天整块搬到「消息」页，首页只留 mufy 那样的干净主页 */
+body.mufy-mobile.mufy-tab-home.mufy-bnav-on .welcomePanel .welcomeHeader,
+body.mufy-mobile.mufy-tab-home.mufy-bnav-on .welcomePanel .welcomeRecent {
+    display: none !important;
+}
+
+/* 首页那个「最近聊天最多显示几个」的齿轮设置直接去掉 */
+body.mufy-mobile.mufy-bnav-on .welcomePanel .recentChatsSettings,
+body.mufy-mobile.mufy-bnav-on .welcomePanel .welcomeRecent .showRecentChats,
+body.mufy-mobile.mufy-bnav-on .welcomePanel .welcomeRecent .hideRecentChats {
+    display: none !important;
+}
+
+/* ===== 消息页（第二个 tab）：全部聊天存档 ===== */
+#mufy-chats {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 100dvh;
+    z-index: 2000;
+    display: none;
+    flex-direction: column;
+    background: #12121a;
+    padding: 14px 14px 84px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+#mufy-chats.on {
+    display: flex;
+}
+
+#mufy-chats .mf-chats-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 2px 14px;
+    margin-bottom: 10px;
+    font-size: 20px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: .5px;
+    border-bottom: 1px solid rgba(255, 255, 255, .12);
+    flex: 0 0 auto;
+}
+
+#mufy-chats .mf-chats-head small {
+    font-size: 11px;
+    font-weight: 400;
+    color: #a0a0a0;
+}
+
+#mufy-chats .mf-chats-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#mufy-chats .mf-chat-item {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: #1c1c26;
+    cursor: pointer;
+}
+
+#mufy-chats .mf-chat-item:active {
+    background: #262637;
+}
+
+#mufy-chats .mf-chat-ava {
+    flex: 0 0 42px;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #564cad, #8d7bd2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+#mufy-chats .mf-chat-ava img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#mufy-chats .mf-chat-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#mufy-chats .mf-chat-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: baseline;
+}
+
+#mufy-chats .mf-chat-top strong {
+    font-size: 14px;
+    color: #fff;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#mufy-chats .mf-chat-top small {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: #8b8b93;
+}
+
+#mufy-chats .mf-chat-name {
+    margin-top: 2px;
+    font-size: 11px;
+    color: #9e96e2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#mufy-chats .mf-chat-preview {
+    margin-top: 3px;
+    font-size: 12px;
+    color: #a0a0a0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#mufy-chats .mf-chats-empty {
+    padding: 40px 0;
+    text-align: center;
+    font-size: 13px;
+    color: #8b8b93;
+}
+
+
+/* 角色管理 / 世界书 页面顶部常驻的「角色 / 世界书」切换条 */
+.mufy-ctabs {
+    position: sticky;
+    top: -12px;
+    z-index: 6;
+    display: flex;
+    gap: 8px;
+    margin: -12px -14px 10px;
+    padding: 14px 14px 10px;
+    background: #12121a;
+    border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+
+.mufy-ctabs .mf-ct {
+    flex: 1;
+    text-align: center;
+    padding: 8px 0;
+    font-size: 13px;
+    border-radius: 10px;
+    color: #8b8b9e;
+    background: rgba(255, 255, 255, .05);
+    cursor: pointer;
+}
+
+.mufy-ctabs .mf-ct.on {
+    color: #fff;
+    background: linear-gradient(to right, #564cad, #8d7bd2);
+}
+
+/* =========================================================
+   主页面：第二排快捷按钮（对话/补全预设、高级格式化设置、用户设置）
+   ========================================================= */
+.mufy-home-more {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+    width: 100%;
+    flex: 1 0 100%;
+}
+
+.mufy-home-more .mf-hm-btn {
+    flex: 0 0 auto;
+    font-size: 12px;
+    padding: 5px 10px !important;
+    border-radius: 999px;
+    color: #cfcfe0;
+    background: rgba(255, 255, 255, .06);
+    border: 1px solid rgba(255, 255, 255, .12);
+}
+
+.mufy-home-more .mf-hm-btn:hover {
+    color: #fff;
+    background: rgba(124, 92, 255, .24);
+    border-color: rgba(124, 92, 255, .45);
+}
+
+
+/* ===== v0.7.8：聊天页 / 消息列表 细节 ===== */
+
+/* 1) 输入栏：图标＋输入框＋发送 合并成整排，随输入自动长高，去掉右下角缩放手柄 */
+body.mufy-skin #send_textarea { resize: none !important; }
+
+body.mufy-mobile #send_form {
+    flex-wrap: nowrap !important;
+    align-items: flex-end !important;
+    padding: 6px 6px calc(8px + env(safe-area-inset-bottom)) !important;
+}
+
+body.mufy-mobile #nonQRFormItems {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: flex-end !important;
+    column-gap: 0 !important;
+    width: 100% !important;
+}
+
+body.mufy-mobile #leftSendForm {
+    order: 1 !important;
+    width: auto !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    padding-left: 0 !important;
+}
+
+body.mufy-mobile #rightSendForm {
+    order: 3 !important;
+    width: auto !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    padding-right: 0 !important;
+}
+
+body.mufy-mobile #send_textarea {
+    order: 2 !important;
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 38px !important;
+    max-height: 40vh !important;
+    margin: 0 2px !important;
+    padding: 9px 12px !important;
+    border-radius: 18px !important;
+    background: rgba(255, 255, 255, .05) !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
+body.mufy-mobile #leftSendForm > div,
+body.mufy-mobile #rightSendForm > div {
+    width: 32px !important;
+    height: 32px !important;
+    margin: 0 2px !important;
+}
+
+body.mufy-mobile #send_but { transform: none !important; }
+
+/* 2) user 消息：头像挪到气泡右侧 */
+body.mufy-skin #chat .mes[is_user="true"] {
+    flex-direction: row-reverse;
+}
+
+body.mufy-skin #chat .mes[is_user="true"] .mesAvatarWrapper {
+    margin-left: 10px;
+    margin-right: 0;
+}
+
+body.mufy-skin #chat .mes[is_user="true"] .ch_name {
+    flex-direction: row-reverse;
+}
+
+/* 4) 消息列表：每条等高、圆角 -2px、上下间距加大 */
+#mufy-chats .mf-chats-list { gap: 14px; }
+
+#mufy-chats .mf-chat-item {
+    height: 78px;
+    flex: 0 0 auto;
+    padding: 0 12px;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+/* ===== v0.8.0：聊天页右上角「消息功能」下拉（开始新聊天 / 管理聊天文件） ===== */
+body.mufy-mobile #mufy-mtop { overflow: visible !important; }
+
+body.mufy-mobile #mufy-msgpanel {
+    position: absolute;
+    right: 10px;
+    top: 48px;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    width: 152px;
+    padding: 6px 0;
+    border-radius: 10px;
+    background: #28282f;
+    border: 1px solid rgba(255, 255, 255, .07);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .5);
+    z-index: 1300;
+}
+
+body.mufy-mobile #mufy-msgpanel.on { display: flex; }
+
+body.mufy-mobile #mufy-msgpanel .mf-mm-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 5px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    color: #fff;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .15s;
+}
+
+body.mufy-mobile #mufy-msgpanel .mf-mm-item:hover,
+body.mufy-mobile #mufy-msgpanel .mf-mm-item:active {
+    background: #32323f;
+}
+
+body.mufy-mobile #mufy-msgpanel .mf-mm-item svg {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    color: #9da3ae;
+}
+
+body.mufy-mobile #mufy-msgpanel .mf-mm-item span {
+    color: #f2f2f7;
+}
+
+/* ===== v0.8.2：手机端实时预览铺满可用区域，避免 HTML 卡片被裁 ===== */
+body.mufy-mobile #mufy-preview-panel {
+    left: 6px !important;
+    right: 6px !important;
+    width: auto !important;
+    top: 58px !important;
+    height: calc(100dvh - 132px) !important;
+    max-height: calc(100dvh - 132px) !important;
+    /* 必须高过底部导航(99999)，否则右下角缩放手柄会被导航盖住点不到 */
+    z-index: 100000 !important;
+}
+
+
+/* ===== v0.8.4：首页顶栏整排隐藏 + 去掉最近聊天的显示/隐藏按钮 ===== */
+body.mufy-mobile.mufy-welcome #mufy-mtop { display: none !important; }
+body.mufy-mobile .welcomePanel .showRecentChats { display: none !important; }
+
+/* ===== v0.8.5：弹窗打开时，底部导航让位到弹窗下面 =====
+   导航 z-index 99999 比酒馆弹窗 #shadow_popup(9999) 高，
+   不改的话弹窗下半截被导航压住，点那儿等于点了导航的「主页面」。 */
+body.mufy-mobile.mufy-modal-open #mufy-bnav {
+    z-index: 9998 !important;
+    pointer-events: none !important;
+}
+
+/* ===== v0.9.0：创建页顶部一排「世界书 · 收藏 · 高级定义 · 创建角色」，返回挪到 token 行 ===== */
+.mf-create-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    margin: 8px 0 10px;
+    flex-wrap: wrap;
+}
+.mf-create-actions .mf-ca-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 38px !important;
+    min-height: 38px;
+    padding: 0 9px !important;
+    box-sizing: border-box;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border-radius: 11px !important;
+    border: 1px solid rgba(255, 255, 255, .10) !important;
+    background: #1f1f29;
+    color: #e8e8f2;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .2px;
+    line-height: 1 !important;
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+    transition: background .15s ease, transform .12s ease;
+}
+.mf-create-actions .mf-ca-btn::before {
+    font-size: 13px;
+    opacity: .95;
+}
+.mf-create-actions .mf-ca-btn:active { transform: scale(.97); }
+.mf-create-actions .mf-ca-world,
+.mf-create-actions .mf-ca-fav,
+.mf-create-actions .mf-ca-adv { flex: 0 0 auto; }
+.mf-create-actions .mf-ca-world:hover,
+.mf-create-actions .mf-ca-fav:hover,
+.mf-create-actions .mf-ca-adv:hover { background: #2b2b38; }
+.mf-create-actions .mf-ca-create {
+    flex: 1 1 auto;
+    background: linear-gradient(140deg, #7c5cff, #9a6cff);
+    border-color: rgba(255, 255, 255, .18) !important;
+    color: #fff;
+    font-size: 12px;
+}
+.mf-create-actions .mf-ca-create:hover { background: linear-gradient(140deg, #8a6dff, #a87bff); }
+.mf-create-actions .mf-ca-label {
+    line-height: 1;
+    white-space: nowrap;
+}
+
+/* 「更多…」：同款圆角块，但里面仍是原生下拉，只显示文字 */
+.mf-create-actions .mf-ca-more {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    height: 38px !important;
+    padding: 0 20px 0 11px !important;
+    box-sizing: border-box;
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    border-radius: 11px !important;
+    border: 1px solid rgba(255, 255, 255, .10) !important;
+    background: #1f1f29;
+    color: #e8e8f2;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.mf-create-actions .mf-ca-more:hover { background: #2b2b38; }
+.mf-create-actions .mf-ca-more::after {
+    content: "▾";
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10px;
+    color: #9a9aae;
+    line-height: 1;
+    pointer-events: none;
+}
+.mf-create-actions .mf-ca-more select {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    color: inherit !important;
+    font-size: 12px !important;
+    font-weight: 600;
+    line-height: 1 !important;
+    height: 100%;
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    cursor: pointer;
+}
+
+/* 返回按钮：贴在 token 那一行的最左边 */
+#result_info .mf-ca-back {
+    order: -1;
+    flex: 0 0 auto;
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    margin: 0 8px 0 0 !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    background: #1f1f29;
+    border: 1px solid rgba(255, 255, 255, .10);
+    color: #cfcfdd;
+    font-size: 13px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+#result_info .mf-ca-back:hover { background: #2b2b38; color: #fff; }
+
+/* 返回贴到整行最左边，token 数让到右边 */
+#right-nav-panel-tabs #result_info {
+    width: 100%;
+    justify-content: flex-start !important;
+    gap: 10px;
+    padding-left: 0 !important;
+}
+#right-nav-panel-tabs #result_info .mf-ca-back {
+    margin: 0 !important;
+    flex: 0 0 auto;
+}
+#right-nav-panel-tabs #result_info #result_info_text {
+    margin-left: auto;
+}
+
+/* ===== v0.9.2：头像右边一列 = 图标行 / 为这个角色命名 / 标签 / 创作者注释 ===== */
+#avatar_div {
+    align-items: flex-start !important;
+    gap: 10px;
+}
+#avatar_div > label.add_avatar,
+#avatar_div #avatar_div_div {
+    flex: 0 0 auto !important;
+}
+#mf-right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto !important;
+    max-width: none !important;
+}
+#mf-right-col #name_div,
+#mf-right-col #tags_div,
+#mf-right-col #spoiler_free_desc {
+    width: 100% !important;
+    min-width: 0;
+    margin: 0 !important;
+}
+#mf-right-col #character_name_pole {
+    width: 100% !important;
+    box-sizing: border-box;
+}
+#mf-right-col .form_create_bottom_buttons_block {
+    width: 100%;
+    justify-content: flex-start;
+    margin: 0 !important;
+}
