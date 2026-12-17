@@ -18,6 +18,7 @@
         { key: 'personality', label: '性格', ids: ['personality_textarea'] },
         { key: 'scenario', label: '场景', ids: ['scenario_pole', 'scenario_textarea'] },
         { key: 'first', label: '开场白', ids: ['firstmessage_textarea', 'first_message_textarea'] },
+        { key: 'theater', label: '小剧场', ids: ['mf_theater_textarea'] },
         { key: 'example', label: '示例对话', ids: ['mes_example_textarea', 'example_messages_textarea'] },
         { key: 'notes', label: '作者备注', ids: ['creator_notes_textarea'] },
         { key: 'version', label: '版本', ids: ['character_version_textarea'] },
@@ -29,7 +30,7 @@
     }
 
     // 换构建就清一次旧设置（本次是全新安装，之前的脏数据一律丢掉）
-    const BUILD_TAG = '0.9.18';
+    const BUILD_TAG = '0.9.27-fresh';
     try {
         if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
             localStorage.removeItem(LS_KEY);
@@ -212,7 +213,7 @@
     function buildChat(char, user) {
         const first = readField('first');
         const example = readField('example');
-        const desc = readField('description');
+        const theater = readField('theater');
         const rows = [];
 
         const push = (who, text) => {
@@ -240,8 +241,9 @@
             }
         }
 
-        const descRaw = prep(desc);
-        const descBlock = hasHtml(descRaw) ? `<div class="mfy-desc">${subst(descRaw, char, user)}</div>` : '';
+        // 小剧场：只给玩家看的 HTML，摆在开场白上面，和聊天页保持一致
+        const thRaw = prep(theater);
+        const theaterBlock = hasHtml(thRaw) ? `<div class="mfy-theater">${subst(thRaw, char, user)}</div>` : '';
         const list = rows.length ? rows.join('') : '<div class="mfy-empty">还没有开场白，先在上面写两句试试</div>';
 
         return `<div class="mfy-app">
@@ -249,8 +251,7 @@
     <div class="mfy-avatar">${avatarSrc() ? `<img src="${esc(avatarSrc())}" alt="">` : esc(char.slice(0, 1))}</div>
     <div class="mfy-name">${esc(char)}</div>
   </div>
-  ${descBlock}
-  <div class="mfy-chat">${list}</div>
+  <div class="mfy-chat">${theaterBlock}${list}</div>
   <div class="mfy-input"><span>和 ${esc(char)} 说点什么…</span><div class="mfy-send">➤</div></div>
 </div>`;
     }
@@ -283,9 +284,10 @@ body[data-mfy-theme="light"] {
   --muted: #9aa2b1; --accent: #6a4ff0;
 }
 #mf-stage { min-height: 100%; }
-.mfy-app { display: flex; flex-direction: column; height: auto; min-height: 100vh; }
+.mfy-app { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
 .mfy-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px;
-  background: var(--card); border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+  background: var(--card); border-bottom: 1px solid var(--line); flex: 0 0 auto;
+  position: sticky; top: 0; z-index: 3; }
 .mfy-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--line);
   display: flex; align-items: center; justify-content: center; overflow: hidden;
   font-size: 14px; color: var(--muted); flex: 0 0 auto; }
@@ -295,7 +297,9 @@ body[data-mfy-theme="light"] {
   color: var(--text); opacity: .86; border-bottom: 1px solid var(--line);
   max-height: none; overflow: visible; flex: 0 0 auto;
   word-break: break-word; overflow-wrap: anywhere; }
-.mfy-chat { flex: 0 0 auto; overflow: visible; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.mfy-chat { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.mfy-theater { flex: 0 0 auto; width: 100%; }
+.mfy-theater img { max-width: 100%; height: auto; }
 .mfy-row { display: flex; }
 .mfy-row.me { justify-content: flex-end; }
 .mfy-bubble { max-width: 82%; padding: 10px 14px; border-radius: 16px; font-size: 14px;
@@ -305,7 +309,8 @@ body[data-mfy-theme="light"] {
 .mfy-row.me .mfy-bubble { background: rgba(124,92,255,.22); border-color: rgba(124,92,255,.4); }
 .mfy-input { display: flex; align-items: center; justify-content: space-between; gap: 10px;
   margin: 8px 12px 12px; padding: 10px 14px; background: var(--card); border-radius: 22px;
-  border: 1px solid var(--line); color: var(--muted); font-size: 13px; flex: 0 0 auto; }
+  border: 1px solid var(--line); color: var(--muted); font-size: 13px; flex: 0 0 auto;
+  position: sticky; bottom: 0; z-index: 3; }
 .mfy-send { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff;
   display: flex; align-items: center; justify-content: center; font-size: 11px; flex: 0 0 auto; }
 .mfy-empty { color: var(--muted); font-size: 13px; }
@@ -316,6 +321,11 @@ body[data-mfy-theme="light"] {
 <style>${BASE_CSS}</style>
 <style id="mf-card-css"></style>
 <style id="mf-fit-css">
+html[data-mfy-mode="chat"],
+html[data-mfy-mode="chat"] body {
+  height: 100% !important;
+  overflow: hidden !important;
+}
 html[data-mfy-mode="raw"],
 html[data-mfy-mode="raw"] body {
   height: auto !important;
@@ -371,7 +381,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     function renderInline(force) {
         const frame = document.getElementById('mf-inline-frame');
         if (!frame || !frame.contentDocument) return;
-        const sig = [readName(), readField('description'), readField('first'), readField('example')].join('\u0001');
+        const sig = [readName(), readField('description'), readField('first'), readField('theater'), readField('example')].join('\u0001');
         if (!force && sig === inlineSig) return;
         inlineSig = sig;
         const keepMode = state.mode;
@@ -625,6 +635,55 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         });
     }
 
+    /* ---------- 恢复出厂设置：卸掉本扩展的一切痕迹，回到酒馆原样 ---------- */
+    const MF_BODY_CLASSES = [
+        'mufy-skin', 'mufy-mobile', 'mufy-layout', 'mufy-bnav-on', 'mufy-rail-on',
+        'mf-creating', 'mf-dock-open', 'mf-at-create', 'mf-mobile', 'mf-has-fab',
+        'mufy-temp', 'mufy-msg-actions', 'mufy-chat-css',
+    ];
+
+    async function factoryReset() {
+        const ok = window.confirm('恢复出厂设置：会卸掉 willbedark 工作台注入的全部样式与脚本，并清掉它存在浏览器里的设置、缓存（含 Cache Storage / Service Worker）。酒馆会回到默认外观；角色卡、聊天记录、世界书不会动。继续？');
+        if (!ok) return;
+        try {
+            // 1) 撤掉自己加的 class
+            document.body.classList.remove(...MF_BODY_CLASSES);
+            document.documentElement.classList.remove(...MF_BODY_CLASSES);
+            // 2) 拆掉自己插的节点（浮钮、底部导航、面板、消息页、预览、小剧场块、设置块…）
+            document.querySelectorAll('[id^="mufy-"], [id^="mf-"], .mfy-ball, .mfy-btn-bar, .mfy-btns')
+                .forEach((n) => n.remove());
+            // 3) 清掉浏览器里属于本扩展的键
+            const kill = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && /^(mufy|mf[-_]|willbedark)/i.test(k)) kill.push(k);
+            }
+            kill.forEach(k => localStorage.removeItem(k));
+            try { sessionStorage.clear(); } catch { /* 忽略 */ }
+            // 4) Cache Storage + Service Worker
+            if (window.caches && caches.keys) {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(k => caches.delete(k)));
+            }
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map(r => r.unregister()));
+            }
+            // 5) 写一份「全关」的设置，保证重载后就是原生酒馆
+            localStorage.setItem(LS_KEY, JSON.stringify({
+                skin: false, layout: false, side: false, msgActions: false, tempBubble: false,
+                applyToChat: false, scopeCss: false, autoOpen: false, open: false,
+                mode: 'chat', theme: 'dark', userCss: '', scope: {},
+            }));
+            // 6) 绕开缓存重载
+            const url = new URL(location.href);
+            url.searchParams.set('_mfreset', String(Date.now()));
+            location.replace(url.toString());
+        } catch (err) {
+            alert(`恢复出厂设置失败：${err && err.message ? err.message : err}`);
+        }
+    }
+
     function buildSettings() {
         if (document.getElementById('mufy-settings-block')) return;
         const host = document.getElementById('extensions_settings2')
@@ -653,7 +712,12 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
       <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
       <span>打开实时预览面板</span>
     </div>
+    <div class="menu_button menu_button_icon mf-factory-reset" data-mufy-act="reset" style="width:auto;">
+      <i class="fa-solid fa-rotate-left"></i>
+      <span>恢复出厂设置</span>
+    </div>
   </div>
+  <small>「恢复出厂设置」会卸掉工作台注入的全部样式与脚本、清掉它存在浏览器里的设置和缓存（含 Cache Storage / Service Worker），酒馆回到默认外观。角色卡、聊天记录、世界书都不动。</small>
   <small>面板右下角有紫色 M 浮钮。在角色卡编辑框里写 HTML / &lt;style&gt;，预览会立刻跟着变，不用保存。</small>
   <small id="mufy-diag" style="opacity:.65;display:block;margin-top:6px;"></small>
 </div>`;
@@ -701,6 +765,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             const act = e.target.closest('[data-mufy-act]');
             if (!act) return;
             if (act.dataset.mufyAct === 'open') openPanel();
+            if (act.dataset.mufyAct === 'reset') factoryReset();
         });
 
         syncSettingsUi();
@@ -1921,6 +1986,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             const t = e.target;
             if (!t || typeof t.closest !== 'function') return;
             if (t.closest('#rm_button_create')) enterCreateTransition();
+            // 角色面板里任何点击都可能是在切到创建/编辑页，立刻把「小剧场」字段挂上去，别等 600ms 那轮
+            if (t.closest('#right-nav-panel') || t.closest('#rm_button_characters')) setTimeout(ensureTheaterField, 120);
             if (t.closest('#rm_button_back') || t.closest('#rm_button_characters') || t.closest('#mufy-bnav [data-bn]')) endCreateTransition();
             // 保存角色后，把「小剧场」写回角色卡（不参与提示词）
             if (t.closest('#create_button')) setTimeout(saveTheater, 1000);
@@ -2876,6 +2943,23 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             ensureGridAvatars();
             if (document.body.classList.contains('mufy-mobile')) syncBnav();
         }, 2500);
+        // 刷新后默认回到主页面：别停在上次那个「新建角色」页。
+        // 但如果刷新后用户自己已经点了 +，就不要再把他弹回去。
+        let mfUserActed = false;
+        const mfMarkActed = () => { mfUserActed = true; };
+        document.addEventListener('pointerdown', mfMarkActed, { once: true, capture: true });
+        document.addEventListener('keydown', mfMarkActed, { once: true, capture: true });
+        setTimeout(() => {
+            if (mfUserActed) return;
+            const blk = document.getElementById('rm_ch_create_block');
+            const shown = blk && blk.offsetParent !== null && getComputedStyle(blk).display !== 'none';
+            if (shown) {
+                const back = document.getElementById('rm_button_back');
+                if (back) back.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                endCreateTransition();
+            }
+            if (document.body.classList.contains('mufy-mobile') && state.layout) setNavActive('home');
+        }, 1000);
         // 切到网格、翻页、刷新角色列表时立刻换图，别等下一轮
         const mfCharBlock = document.getElementById('rm_print_characters_block');
         if (mfCharBlock && !mfCharBlock.dataset.mfHdWatch) {
@@ -2925,3 +3009,4 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }, 150);
 })();
+

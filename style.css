@@ -2950,3 +2950,13 @@ body.mufy-mobile #send_textarea {
 }
 .mf-theater-block img { max-width: 100% !important; height: auto !important; }
 .mf-theater-block script { display: none !important; }
+
+/* ================= v0.9.24：恢复出厂设置 ================= */
+.mf-factory-reset {
+    border-color: rgba(255, 96, 96, .45) !important;
+    color: #ff9a9a !important;
+}
+.mf-factory-reset:hover {
+    background: rgba(255, 96, 96, .14) !important;
+    border-color: rgba(255, 96, 96, .7) !important;
+}
