@@ -30,7 +30,7 @@
     }
 
     // 换构建就清一次旧设置（本次是全新安装，之前的脏数据一律丢掉）
-    const BUILD_TAG = '0.9.36';
+    const BUILD_TAG = '0.9.38';
     try {
         if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
             localStorage.removeItem(LS_KEY);
@@ -723,6 +723,19 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     </div>
   </div>
   <small>「恢复出厂设置」= 一键停用工作台：清掉它存在浏览器里的全部设置，刷新后界面回到酒馆原版（角色卡、聊天记录、世界书都不动）。想再用，回来随随便勾一个开关并刷新即可。</small>
+  <div class="flex-container" style="gap:6px;flex-wrap:wrap;margin:10px 0 4px;">
+    <div class="menu_button menu_button_icon" data-mufy-act="export" style="width:auto;">
+      <i class="fa-solid fa-file-export"></i>
+      <span>导出当前本地数据</span>
+    </div>
+    <div class="menu_button menu_button_icon" data-mufy-act="import" style="width:auto;">
+      <i class="fa-solid fa-file-import"></i>
+      <span>导入合并至本地数据</span>
+    </div>
+    <input type="file" accept=".zip" id="mufy-sync-file" style="display:none;">
+  </div>
+  <small id="mufy-sync-status" style="display:block;opacity:.8;margin:2px 0 4px;min-height:1.2em;"></small>
+  <small>导出范围：角色卡（含小剧场与开场白）、聊天记录、世界书、背景图。导入只新增、绝不覆盖：本地已有的同名角色保留本地那份，同名聊天/世界书/背景自动加「(同步 时间)」后缀并存。</small>
   <small>面板右下角有紫色 M 浮钮。在角色卡编辑框里写 HTML / &lt;style&gt;，预览会立刻跟着变，不用保存。</small>
   <small id="mufy-diag" style="opacity:.65;display:block;margin-top:6px;"></small>
 </div>`;
@@ -786,7 +799,21 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             if (!act) return;
             if (act.dataset.mufyAct === 'open') openPanel();
             if (act.dataset.mufyAct === 'reset') factoryReset();
+            if (act.dataset.mufyAct === 'export') runSyncExport();
+            if (act.dataset.mufyAct === 'import') {
+                const input = block.querySelector('#mufy-sync-file');
+                if (input) input.click();
+            }
         });
+
+        const syncFile = block.querySelector('#mufy-sync-file');
+        if (syncFile) {
+            syncFile.addEventListener('change', () => {
+                const f = syncFile.files && syncFile.files[0];
+                syncFile.value = '';
+                if (f) runSyncImport(f);
+            });
+        }
 
         syncSettingsUi();
     }
@@ -3063,6 +3090,344 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (document.querySelectorAll('#chat .mes').length !== document.querySelectorAll('#chat .mfy-ball').length) addBalls();
         }, 2000);
         console.log('[willbedark 工作台] 已加载');
+    }
+
+    /* ================= 数据同步：导出当前本地数据 / 导入合并至本地数据 ================= */
+    // 只走酒馆自带 HTTP 接口，因此导出的是「角色卡（含小剧场）、聊天记录、世界书、背景图」。
+    // 导入一律只增不改：同名角色保留本地那份，同名聊天/世界书/背景自动加「(同步 时间)」后缀。
+
+    const SYNC_CRC = (() => {
+        const t = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+            let c = i;
+            for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            t[i] = c >>> 0;
+        }
+        return t;
+    })();
+
+    function crc32(bytes) {
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) c = SYNC_CRC[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+        return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    // 自己搓一个 store（不压缩）模式的 zip，避免依赖任何外部库、离线也能用
+    function buildZip(files) {
+        const enc = new TextEncoder();
+        const parts = [];
+        const central = [];
+        let offset = 0;
+        for (const f of files) {
+            const name = enc.encode(f.path);
+            const data = f.bytes;
+            const crc = crc32(data);
+            const lh = new Uint8Array(30 + name.length);
+            const d1 = new DataView(lh.buffer);
+            d1.setUint32(0, 0x04034b50, true); d1.setUint16(4, 20, true); d1.setUint16(6, 0x0800, true);
+            d1.setUint16(8, 0, true); d1.setUint16(10, 0x21, true); d1.setUint16(12, 0, true);
+            d1.setUint32(14, crc, true); d1.setUint32(18, data.length, true); d1.setUint32(22, data.length, true);
+            d1.setUint16(26, name.length, true); d1.setUint16(28, 0, true);
+            lh.set(name, 30);
+            parts.push(lh, data);
+
+            const cd = new Uint8Array(46 + name.length);
+            const d2 = new DataView(cd.buffer);
+            d2.setUint32(0, 0x02014b50, true); d2.setUint16(4, 20, true); d2.setUint16(6, 20, true);
+            d2.setUint16(8, 0x0800, true); d2.setUint16(10, 0, true); d2.setUint16(12, 0x21, true); d2.setUint16(14, 0, true);
+            d2.setUint32(16, crc, true); d2.setUint32(20, data.length, true); d2.setUint32(24, data.length, true);
+            d2.setUint16(28, name.length, true); d2.setUint16(30, 0, true); d2.setUint16(32, 0, true);
+            d2.setUint16(34, 0, true); d2.setUint16(36, 0, true); d2.setUint32(38, 0, true);
+            d2.setUint32(42, offset, true);
+            cd.set(name, 46);
+            central.push(cd);
+
+            offset += lh.length + data.length;
+        }
+        const cdSize = central.reduce((a, b) => a + b.length, 0);
+        const eocd = new Uint8Array(22);
+        const d3 = new DataView(eocd.buffer);
+        d3.setUint32(0, 0x06054b50, true);
+        d3.setUint16(8, files.length, true); d3.setUint16(10, files.length, true);
+        d3.setUint32(12, cdSize, true); d3.setUint32(16, offset, true);
+        return new Blob([...parts, ...central, eocd], { type: 'application/zip' });
+    }
+
+    async function inflateRaw(bytes) {
+        if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持解压 deflate');
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+
+    async function readZip(buffer) {
+        const u8 = new Uint8Array(buffer);
+        const dv = new DataView(buffer);
+        let eocd = -1;
+        for (let i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) {
+            if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+        }
+        if (eocd < 0) throw new Error('这不是一个有效的 zip 文件');
+        const count = dv.getUint16(eocd + 10, true);
+        let p = dv.getUint32(eocd + 16, true);
+        const out = [];
+        const dec = new TextDecoder('utf-8');
+        for (let i = 0; i < count; i++) {
+            if (dv.getUint32(p, true) !== 0x02014b50) break;
+            const method = dv.getUint16(p + 10, true);
+            const compSize = dv.getUint32(p + 20, true);
+            const nameLen = dv.getUint16(p + 28, true);
+            const extraLen = dv.getUint16(p + 30, true);
+            const cmtLen = dv.getUint16(p + 32, true);
+            const lho = dv.getUint32(p + 42, true);
+            const name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+            const lNameLen = dv.getUint16(lho + 26, true);
+            const lExtraLen = dv.getUint16(lho + 28, true);
+            const start = lho + 30 + lNameLen + lExtraLen;
+            const raw = u8.subarray(start, start + compSize);
+            let bytes = raw;
+            if (method === 8) bytes = await inflateRaw(raw);
+            else if (method !== 0) throw new Error('不支持的压缩方式：' + method);
+            if (name && !name.endsWith('/')) out.push({ path: name, bytes });
+            p += 46 + nameLen + extraLen + cmtLen;
+        }
+        return out;
+    }
+
+    async function syncApi(path, body) {
+        const headers = await mfHeaders();
+        const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body || {}) });
+        if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
+        return res.json();
+    }
+
+    // 上传类接口：酒馆全局 multer 只收字段名 avatar，且 Content-Type 必须交给浏览器自己带 boundary
+    async function syncUpload(path, bytes, filename, extra) {
+        const base = await mfHeaders();
+        const headers = {};
+        Object.keys(base || {}).forEach((k) => { if (!/^content-type$/i.test(k)) headers[k] = base[k]; });
+        const fd = new FormData();
+        fd.append('avatar', new Blob([bytes]), filename);
+        Object.keys(extra || {}).forEach((k) => fd.append(k, extra[k]));
+        const res = await fetch(path, { method: 'POST', headers, body: fd });
+        if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
+        return res;
+    }
+
+    async function fetchBytes(url) {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(url + ' → HTTP ' + res.status);
+        return new Uint8Array(await res.arrayBuffer());
+    }
+
+    function syncStamp() {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
+    }
+
+    async function collectExport(report) {
+        const enc = new TextEncoder();
+        const files = [];
+        const counts = { chars: 0, chats: 0, worlds: 0, backgrounds: 0, failed: 0 };
+
+        const chars = await syncApi('/api/characters/all', {});
+        for (let i = 0; i < chars.length; i++) {
+            const c = chars[i];
+            report(`导出角色卡 ${i + 1}/${chars.length}：${c.name}`);
+            try {
+                const png = await fetchBytes('/characters/' + encodeURIComponent(c.avatar));
+                files.push({ path: 'characters/' + c.avatar, bytes: png });
+                counts.chars++;
+            } catch (e) { counts.failed++; }
+
+            let chats = [];
+            try { chats = await syncApi('/api/characters/chats', { avatar_url: c.avatar }); } catch { /* 忽略 */ }
+            for (const ch of chats) {
+                const base = String(ch.file_name).replace(/\.jsonl$/i, '');
+                try {
+                    const msgs = await syncApi('/api/chats/get', { avatar_url: c.avatar, file_name: base, ch_name: c.name });
+                    if (!Array.isArray(msgs) || !msgs.length) continue;
+                    const text = msgs.map((m) => JSON.stringify(m)).join('\n') + '\n';
+                    files.push({ path: `chats/${String(c.avatar).replace(/\.png$/i, '')}/${base}.jsonl`, bytes: enc.encode(text) });
+                    counts.chats++;
+                } catch { counts.failed++; }
+            }
+        }
+
+        let worlds = [];
+        try { worlds = await syncApi('/api/worldinfo/list', {}); } catch { /* 忽略 */ }
+        for (const w of worlds || []) {
+            report(`导出世界书：${w.name}`);
+            try {
+                const data = await syncApi('/api/worldinfo/get', { name: w.file_id });
+                files.push({ path: `worlds/${w.file_id}.json`, bytes: enc.encode(JSON.stringify(data, null, 2)) });
+                counts.worlds++;
+            } catch { counts.failed++; }
+        }
+
+        let bg = {};
+        try { bg = await syncApi('/api/backgrounds/all', {}); } catch { /* 忽略 */ }
+        for (const im of (bg.images || [])) {
+            if (/^__/.test(im.filename)) continue;   // 跳过酒馆内置的 __transparent.png 等
+            try {
+                files.push({ path: 'backgrounds/' + im.filename, bytes: await fetchBytes('/backgrounds/' + encodeURIComponent(im.filename)) });
+                counts.backgrounds++;
+            } catch { counts.failed++; }
+        }
+
+        files.push({
+            path: 'manifest.json',
+            bytes: enc.encode(JSON.stringify({ app: 'willbedark 工作台', build: BUILD_TAG, exportedAt: new Date().toISOString(), counts }, null, 2)),
+        });
+        return { blob: buildZip(files), counts };
+    }
+
+    async function mergeImport(file, report) {
+        const entries = await readZip(await file.arrayBuffer());
+        const dec = new TextDecoder('utf-8');
+        const stamp = syncStamp();
+        const stat = { chars: 0, charsKept: 0, chats: 0, chatsRenamed: 0, worlds: 0, worldsRenamed: 0, backgrounds: 0, backgroundsRenamed: 0, failed: [] };
+
+        // 1) 角色卡：本地已有同名头像就跳过（保留本地那份），否则导入并记录新头像名
+        const chars = await syncApi('/api/characters/all', {});
+        const localByBase = new Map(chars.map((c) => [String(c.avatar).replace(/\.png$/i, ''), c.avatar]));
+        const avatarMap = new Map();
+        const charEntries = entries.filter((e) => e.path.startsWith('characters/') && /\.(png|json)$/i.test(e.path));
+        for (let i = 0; i < charEntries.length; i++) {
+            const e = charEntries[i];
+            const base = e.path.slice('characters/'.length).replace(/\.(png|json)$/i, '');
+            report(`合并角色卡 ${i + 1}/${charEntries.length}：${base}`);
+            if (localByBase.has(base)) { avatarMap.set(base, localByBase.get(base)); stat.charsKept++; continue; }
+            try {
+                const res = await syncUpload('/api/characters/import', e.bytes, base + '.png', { file_type: 'png' });
+                const j = await res.json();
+                if (j && j.file_name) { avatarMap.set(base, j.file_name); localByBase.set(base, j.file_name); stat.chars++; }
+                else stat.failed.push('角色 ' + base + '：导入被服务端拒绝');
+            } catch (err) { stat.failed.push('角色 ' + base + '：' + err.message); }
+        }
+
+        // 2) 聊天记录：同名就加「(同步 时间)」，绝不覆盖
+        const chatEntries = entries.filter((e) => e.path.startsWith('chats/'));
+        for (let i = 0; i < chatEntries.length; i++) {
+            const e = chatEntries[i];
+            const seg = e.path.split('/');
+            if (seg.length < 3) continue;
+            const srcAvatar = seg[1];
+            const fileName = seg[seg.length - 1].replace(/\.jsonl$/i, '');
+            const avatar = avatarMap.get(srcAvatar) || localByBase.get(srcAvatar) || srcAvatar + '.png';
+            report(`合并聊天记录 ${i + 1}/${chatEntries.length}：${fileName}`);
+            let msgs = [];
+            try {
+                msgs = dec.decode(e.bytes).split('\n').map((s) => s.trim()).filter(Boolean).map((s) => JSON.parse(s));
+            } catch { stat.failed.push('聊天 ' + e.path + '：解析失败'); continue; }
+            if (!msgs.length) continue;
+            let existing = [];
+            try { existing = (await syncApi('/api/characters/chats', { avatar_url: avatar })).map((x) => String(x.file_name).replace(/\.jsonl$/i, '')); } catch { /* 忽略 */ }
+            let target = fileName;
+            if (existing.includes(target)) { target = `${fileName} (同步 ${stamp})`; stat.chatsRenamed++; }
+            try {
+                await syncApi('/api/chats/save', { avatar_url: avatar, file_name: target, chat: msgs, force: false });
+                stat.chats++;
+            } catch (err) { stat.failed.push('聊天 ' + e.path + '：' + err.message); }
+        }
+
+        // 3) 世界书：同名加后缀
+        let worldList = [];
+        try { worldList = await syncApi('/api/worldinfo/list', {}); } catch { /* 忽略 */ }
+        const worldNames = new Set((worldList || []).map((w) => w.file_id));
+        const worldEntries = entries.filter((e) => e.path.startsWith('worlds/'));
+        for (let i = 0; i < worldEntries.length; i++) {
+            const e = worldEntries[i];
+            const base = e.path.slice('worlds/'.length).replace(/\.json$/i, '');
+            report(`合并世界书 ${i + 1}/${worldEntries.length}：${base}`);
+            let target = base;
+            if (worldNames.has(target)) { target = `${base} (同步 ${stamp})`; stat.worldsRenamed++; }
+            try {
+                await syncUpload('/api/worldinfo/import', e.bytes, target + '.json');
+                worldNames.add(target);
+                stat.worlds++;
+            } catch (err) { stat.failed.push('世界书 ' + base + '：' + err.message); }
+        }
+
+        // 4) 背景图：同名加后缀
+        let bgList = {};
+        try { bgList = await syncApi('/api/backgrounds/all', {}); } catch { /* 忽略 */ }
+        const bgNames = new Set((bgList.images || []).map((b) => b.filename));
+        const bgEntries = entries.filter((e) => e.path.startsWith('backgrounds/'));
+        for (let i = 0; i < bgEntries.length; i++) {
+            const e = bgEntries[i];
+            const base = e.path.slice('backgrounds/'.length);
+            if (!base || base.endsWith('/') || /^__/.test(base)) continue;
+            report(`合并背景图 ${i + 1}/${bgEntries.length}：${base}`);
+            let target = base;
+            if (bgNames.has(target)) {
+                const dot = base.lastIndexOf('.');
+                target = dot > 0 ? base.slice(0, dot) + ` (同步 ${stamp})` + base.slice(dot) : base + ` (同步 ${stamp})`;
+                stat.backgroundsRenamed++;
+            }
+            try {
+                await syncUpload('/api/backgrounds/upload', e.bytes, target);
+                bgNames.add(target);
+                stat.backgrounds++;
+            } catch (err) { stat.failed.push('背景 ' + base + '：' + err.message); }
+        }
+
+        return stat;
+    }
+
+    function syncSetStatus(text, color) {
+        const el = document.getElementById('mufy-sync-status');
+        if (!el) return;
+        el.textContent = text;
+        el.style.color = color || '';
+    }
+
+    let syncBusy = false;
+
+    async function runSyncExport() {
+        if (syncBusy) return;
+        syncBusy = true;
+        try {
+            syncSetStatus('正在收集数据…');
+            const { blob, counts } = await collectExport((msg) => syncSetStatus(msg));
+            const d = new Date();
+            const p = (n) => String(n).padStart(2, '0');
+            const name = `willbedark数据-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.zip`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 8000);
+            syncSetStatus(`导出完成：角色 ${counts.chars}、聊天 ${counts.chats}、世界书 ${counts.worlds}、背景 ${counts.backgrounds}${counts.failed ? '，失败 ' + counts.failed : ''}。文件已开始下载。`, '#7be3a1');
+        } catch (e) {
+            console.error('[willbedark 工作台] 导出失败', e);
+            syncSetStatus('导出失败：' + e.message, '#ff8f8f');
+        } finally {
+            syncBusy = false;
+        }
+    }
+
+    async function runSyncImport(file) {
+        if (syncBusy) return;
+        if (!window.confirm('把这分数据包合并进当前酒馆？只新增不覆盖：本地已有的同名角色会保留本地版本，同名聊天/世界书/背景会自动加「(同步 时间)」后缀。')) return;
+        syncBusy = true;
+        try {
+            syncSetStatus('正在读取数据包…');
+            const st = await mergeImport(file, (msg) => syncSetStatus(msg));
+            const msg = `合并完成：新角色 ${st.chars}（已存在跳过 ${st.charsKept}）、聊天 ${st.chats}（改名 ${st.chatsRenamed}）、世界书 ${st.worlds}（改名 ${st.worldsRenamed}）、背景 ${st.backgrounds}（改名 ${st.backgroundsRenamed}）`
+                + (st.failed.length ? `；失败 ${st.failed.length} 项：${st.failed.slice(0, 3).join(' / ')}` : '');
+            syncSetStatus(msg, st.failed.length ? '#ffd479' : '#7be3a1');
+            console.log('[willbedark 工作台] 导入结果', st);
+            syncSetStatus(msg + '（刷新页面后可见）', st.failed.length ? '#ffd479' : '#7be3a1');
+        } catch (e) {
+            console.error('[willbedark 工作台] 导入失败', e);
+            syncSetStatus('导入失败：' + e.message, '#ff8f8f');
+        } finally {
+            syncBusy = false;
+        }
     }
 
     // 恢复出厂设置后，扩展只保留设置面板（好让你能再开回来），其余一律不跑
