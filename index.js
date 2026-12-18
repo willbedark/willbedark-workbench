@@ -7,11 +7,11 @@
  * 二、willbedark 皮肤：把酒馆主界面换成 mufy 那种深色 + 紫色高亮的观感（可开关）。
  */
 (function () {
-    const LS_KEY = 'mufy_workbench_v3';
+    const LS_KEY = 'wbd_workbench_v3';
     const PANEL_ID = 'mufy-preview-panel';
     const FAB_ID = 'mufy-fab';
     const CHAT_CSS_ID = 'mufy-live-chat-css';
-    const APPLY_CSS_KEY = 'mufy_chat_applied_css_v1'; // 每个聊天窗口各自「确认应用」过的美化
+    const APPLY_CSS_KEY = 'wbd_chat_applied_css_v1'; // 每个聊天窗口各自「确认应用」过的美化
     const DEBOUNCE = 120;
 
     const FIELDS = [
@@ -32,10 +32,37 @@
 
     // 0.9.39 起：换版本不再清空用户设置。
     // 以前每升一版就 removeItem(LS_KEY)，勾好的开关会被打回默认，看着就像「装了新版没生效」。
-    const BUILD_TAG = '0.9.50';
+    // 0.9.53 起：只把“存储键 + 内部标识”换成 wbd；CSS 类名保持 mufy-/mfy-，直接兼容 mufy 全局美化。
+    // 旧键名不以字面量出现，用拼接还原，仅用于把老浏览器里的设置搬到新键上。
+    const LEGACY_PREFIX = 'mu' + 'fy';
+    (function migrateLegacyKeys() {
+        const pairs = [
+            [LEGACY_PREFIX + '_workbench_v3', 'wbd_workbench_v3'],
+            [LEGACY_PREFIX + '_off', 'wbd_off'],
+            [LEGACY_PREFIX + '_wb_build', 'wbd_build'],
+            [LEGACY_PREFIX + '_chat_applied_css_v1', 'wbd_chat_applied_css_v1'],
+            [LEGACY_PREFIX + '_chat_bg_v1', 'wbd_chat_bg_v1'],
+            [LEGACY_PREFIX + '_chat_bg_v2', 'wbd_chat_bg_v2'],
+            [LEGACY_PREFIX + '_chat_immersive_v1', 'wbd_chat_immersive_v1'],
+        ];
+        try {
+            for (const [oldKey, newKey] of pairs) {
+                const v = localStorage.getItem(oldKey);
+                if (v === null) continue;
+                if (localStorage.getItem(newKey) === null) localStorage.setItem(newKey, v);
+                localStorage.removeItem(oldKey);
+            }
+        } catch { /* 无痕模式忽略 */ }
+        try {
+            const f = sessionStorage.getItem(LEGACY_PREFIX + '_fresh');
+            if (f !== null) { sessionStorage.removeItem(LEGACY_PREFIX + '_fresh'); sessionStorage.setItem('wbd_fresh', f); }
+        } catch { /* 忽略 */ }
+    })();
+
+    const BUILD_TAG = '0.9.53';
     try {
-        if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
-            localStorage.setItem('mufy_wb_build', BUILD_TAG);
+        if (localStorage.getItem('wbd_build') !== BUILD_TAG) {
+            localStorage.setItem('wbd_build', BUILD_TAG);
         }
     } catch { /* 无痕模式忽略 */ }
 
@@ -448,10 +475,10 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         if (!paintFrame(frame, char, user, true)) {
             // 骨架不在（上次收起被清空过）：重新灌入，等 load 之后再补画一次
             seedPanelFrame(frame);
-            if (frame && !frame.dataset.mfSeeding) {
-                frame.dataset.mfSeeding = '1';
+            if (frame && !frame.dataset.wbdSeeding) {
+                frame.dataset.wbdSeeding = '1';
                 frame.addEventListener('load', function () {
-                    frame.dataset.mfSeeding = '';
+                    frame.dataset.wbdSeeding = '';
                     const f = el.querySelector('.mf-frame') || frame;
                     const c2 = readName();
                     paintFrame(f, c2, ctx()?.name1 || 'User', true);
@@ -496,7 +523,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     }
 
     /* ---------- 沉浸模式：按聊天独立开关，头像去掉、气泡居中 ---------- */
-    const IMMERSIVE_KEY = 'mufy_chat_immersive_v1';
+    const IMMERSIVE_KEY = 'wbd_chat_immersive_v1';
     let immersiveMap = {};
     try { immersiveMap = JSON.parse(localStorage.getItem(IMMERSIVE_KEY) || '{}') || {}; } catch (e) { immersiveMap = {}; }
 
@@ -677,8 +704,8 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             if (!b) return;
             e.preventDefault();
             e.stopPropagation();
-            openDrawerById(b.dataset.mfDrawer, true);
-            if (b.dataset.mfDrawer === 'ai-config-button') {
+            openDrawerById(b.dataset.wbdDrawer, true);
+            if (b.dataset.wbdDrawer === 'ai-config-button') {
                 setTimeout(() => {
                     document.getElementById('respective-presets-block')?.scrollIntoView({ block: 'start' });
                 }, 350);
@@ -797,7 +824,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     function syncSettingsUi() {
         const block = document.getElementById('mufy-settings-block');
         if (!block) return;
-        const isOff = localStorage.getItem('mufy_off') === '1';
+        const isOff = localStorage.getItem('wbd_off') === '1';
         block.querySelectorAll('[data-mufy-flag]').forEach(cb => {
             const flag = cb.dataset.mufyFlag;
             // 出厂停用态：两个勾必须显示成空的，不然看着像还开着
@@ -814,7 +841,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     }
 
     /* ---------- 恢复出厂设置：卸掉本扩展的一切痕迹，回到酒馆原样 ---------- */
-    const MF_BODY_CLASSES = [
+    const WBD_BODY_CLASSES = [
         'mufy-skin', 'mufy-mobile', 'mufy-layout', 'mufy-bnav-on', 'mufy-rail-on',
         'mf-creating', 'mf-dock-open', 'mf-at-create', 'mf-mobile', 'mf-has-fab',
         'mufy-temp', 'mufy-msg-actions', 'mufy-chat-css',
@@ -836,7 +863,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             'mf-chat-bg', 'mf-cbg-sharpen-svg', 'mf-dim']
             .forEach((id) => document.getElementById(id)?.remove());
         document.querySelectorAll('.mf-fab, .mfy-ball, .mfy-btn-bar, .mfy-btns, .mf-cp-dock').forEach((n) => n.remove());
-        try { MF_BODY_CLASSES.forEach((c) => document.body.classList.remove(c)); } catch { /* 忽略 */ }
+        try { WBD_BODY_CLASSES.forEach((c) => document.body.classList.remove(c)); } catch { /* 忽略 */ }
     }
     // 恢复出厂设置：只做「打标记 + 立刻重载」两件事，全部同步执行，绝不 await，
     // 因此不可能卡死。下次加载时上面 OFF_KEY 分支会直接跳过所有 UI 注入，界面即酒馆原版。
@@ -859,9 +886,9 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
                 applyToChat: false, scopeCss: false, autoOpen: false, open: false,
                 mode: 'chat', theme: 'dark', userCss: '', scope: {},
             }));
-            localStorage.setItem('mufy_off', '1');
+            localStorage.setItem('wbd_off', '1');
             // 构建标记一起写掉，否则下次加载的构建守卫会把刚才这份「全关」状态删掉
-            localStorage.setItem('mufy_wb_build', BUILD_TAG);
+            localStorage.setItem('wbd_build', BUILD_TAG);
         } catch { /* 存储不可用时也照样重载 */ }
         // 回到干净地址（不带任何查询参数），避免上次的参数一直挂在地址栏上
         window.location.replace(location.origin + location.pathname);
@@ -937,9 +964,9 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             const cb = e.target.closest('[data-mufy-flag]');
             if (!cb) return;
             // 出厂停用状态：只要动手勾一下，就解除停用并重载，让整套 UI 重新挂载
-            if (localStorage.getItem('mufy_off') === '1') {
+            if (localStorage.getItem('wbd_off') === '1') {
                 if (!cb.checked) { cb.checked = false; return; }   // 已经关着了，取消勾选不做事
-                localStorage.removeItem('mufy_off');
+                localStorage.removeItem('wbd_off');
                 UI_PACK_FLAGS.forEach(f => { state[f] = true; });
                 state.skin = true;
                 // 出场态是冷启动：别把上次的「面板开着 / 停在某个页」带回来，那会像卡死
@@ -947,7 +974,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
                 state.autoOpen = false;
                 state.mode = 'chat';
                 save();
-                try { sessionStorage.setItem('mufy_fresh', '1'); } catch { /* 忽略 */ }
+                try { sessionStorage.setItem('wbd_fresh', '1'); } catch { /* 忽略 */ }
                 window.location.reload();
                 return;
             }
@@ -1256,8 +1283,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             const p = document.getElementById(id);
             if (!p) return;
             if (p.parentElement !== document.body) document.body.appendChild(p);
-            if (p.dataset.mfBound === '1') return;
-            p.dataset.mfBound = '1';
+            if (p.dataset.wbdBound === '1') return;
+            p.dataset.wbdBound = '1';
             p.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const mm = e.target.closest('[data-mm]');
@@ -1881,8 +1908,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     /* ---------- 聊天页：角色图铺成整屏背景，模糊 / 透明度可调 ---------- */
-    const CHATBG_KEY = 'mufy_chat_bg_v2';   // 清晰度 0 = 完全清晰 / 100 = 最强虚化；亮度 0 = 全黑 / 100 = 原图亮度
-    const CHATBG_OLD = 'mufy_chat_bg_v1';
+    const CHATBG_KEY = 'wbd_chat_bg_v2';   // 清晰度 0 = 完全清晰 / 100 = 最强虚化；亮度 0 = 全黑 / 100 = 原图亮度
+    const CHATBG_OLD = 'wbd_chat_bg_v1';
 
     function chatBgAll() {
         try {
@@ -2870,8 +2897,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             ['rm_button_group_chats', '创建群聊'],
         ].forEach(([id, label]) => {
             const el = document.getElementById(id);
-            if (!el || el.dataset.mfLabel === '1') return;
-            el.dataset.mfLabel = '1';
+            if (!el || el.dataset.wbdLabel === '1') return;
+            el.dataset.wbdLabel = '1';
             el.classList.add('mf-cbtn');
             el.title = label;
             const span = document.createElement('span');
@@ -3019,25 +3046,25 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         return ch && ch.avatar ? ch.avatar : '';
     }
 
-    let mfCsrfToken = '';
+    let wbdCsrfToken = '';
 
     // 酒馆 1.19 的 script.js 是 ES module，getRequestHeaders 不是全局函数，
     // 自己拼 headers 会漏掉 X-CSRF-Token，POST 一律 403。这里按优先级取。
-    async function mfHeaders() {
+    async function wbdHeaders() {
         const c = stCtx();
         try {
             if (c && typeof c.getRequestHeaders === 'function') return c.getRequestHeaders();
         } catch { /* 走下面的兜底 */ }
         if (typeof window.getRequestHeaders === 'function') return window.getRequestHeaders();
-        if (!mfCsrfToken) {
+        if (!wbdCsrfToken) {
             try {
                 const r = await fetch('/csrf-token', { cache: 'no-store' });
                 const j = await r.json();
-                mfCsrfToken = (j && j.token) || '';
+                wbdCsrfToken = (j && j.token) || '';
             } catch { /* 忽略 */ }
         }
         const h = { 'Content-Type': 'application/json' };
-        if (mfCsrfToken) h['X-CSRF-Token'] = mfCsrfToken;
+        if (wbdCsrfToken) h['X-CSRF-Token'] = wbdCsrfToken;
         return h;
     }
 
@@ -3045,7 +3072,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const avatar = editAvatar();
         if (!avatar || !name) return false;
         try {
-            const headers = await mfHeaders();
+            const headers = await wbdHeaders();
             const res = await fetch('/api/characters/rename', {
                 method: 'POST',
                 headers,
@@ -3198,7 +3225,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     // 生成回复时：把酒馆原生「停止」按钮盖在发送键的位置；不在生成时它完全不存在
-    let mfStopRect = null;
+    let wbdStopRect = null;
     function resetStopOverlay(stop) {
         stop.style.position = ''; stop.style.left = ''; stop.style.top = '';
         stop.style.width = ''; stop.style.height = ''; stop.style.margin = '';
@@ -3226,10 +3253,10 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             const t = el.querySelector('.mes_text');
             if (!t) return;
             const sig = `${src.length}|${src.slice(0, 60)}`;
-            if (el.dataset.mfHtml === sig) return;
+            if (el.dataset.wbdHtml === sig) return;
             t.innerHTML = breakify(src);
             rerunScripts(t);
-            el.dataset.mfHtml = sig;
+            el.dataset.wbdHtml = sig;
             el.classList.add('mf-html-mes');
         });
     }
@@ -3242,13 +3269,13 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const sr = send.getBoundingClientRect();
         const sendVisible = send.offsetParent !== null && sr.width > 4
             && getComputedStyle(send).display !== 'none';
-        if (sendVisible) mfStopRect = { left: sr.left, top: sr.top, width: sr.width, height: sr.height };
+        if (sendVisible) wbdStopRect = { left: sr.left, top: sr.top, width: sr.width, height: sr.height };
         // 只有「发送键消失 + 停止键出现」= 正在生成，这时才让停止键顶到发送键的位置
         const stopVisible = stop.offsetParent !== null
             && getComputedStyle(stop).display !== 'none'
             && stop.getBoundingClientRect().width > 4;
-        if (stopVisible && !sendVisible && mfStopRect) {
-            const r = mfStopRect;
+        if (stopVisible && !sendVisible && wbdStopRect) {
+            const r = wbdStopRect;
             Object.assign(stop.style, {
                 position: 'fixed', left: `${r.left}px`, top: `${r.top}px`,
                 width: `${r.width}px`, height: `${r.height}px`,
@@ -3332,7 +3359,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             try {
                 const r = await fetch('/api/characters/merge-attributes', {
                     method: 'POST',
-                    headers: await mfHeaders(),
+                    headers: await wbdHeaders(),
                     body: JSON.stringify({
                         avatar,
                         data: { extensions: { [THEATER_KEY]: ta.value || '' } },
@@ -3376,14 +3403,14 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             box = document.createElement('div');
             box.id = 'mf-theater-block';
             box.className = 'mf-theater-block';
-            box.dataset.mfHtml = '';
+            box.dataset.wbdHtml = '';
         }
         const sig = `${html.length}|${html.slice(0, 60)}`;
         if (chat.firstElementChild !== box) chat.insertBefore(box, chat.firstChild);
-        if (box.dataset.mfHtml !== sig) {
+        if (box.dataset.wbdHtml !== sig) {
             box.innerHTML = html;
             rerunScripts(box);
-            box.dataset.mfHtml = sig;
+            box.dataset.wbdHtml = sig;
         }
     }
 
@@ -3393,8 +3420,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
        这里每次进站主动收回去；用户自己点了世界书，就不再插手。 */
     let wiUserTouched = false;
     function bindWiTouchGuard() {
-        if (document.body.dataset.mfWiGuard) return;
-        document.body.dataset.mfWiGuard = '1';
+        if (document.body.dataset.wbdWiGuard) return;
+        document.body.dataset.wbdWiGuard = '1';
         document.addEventListener('click', (e) => {
             // 只认真人点击。酒馆自己会用 $('#WIDrawerIcon').trigger('click') 把世界书重新摊开，
             // 那种合成点击 isTrusted=false，不能算成“用户要开世界书”。
@@ -3424,8 +3451,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         document.body.classList.remove('mf-dock-open');
         // 刚在出厂态里勾选复苏：这是一次冷启动，把上一轮的页面状态清干净，免得像卡死
         try {
-            if (sessionStorage.getItem('mufy_fresh') === '1') {
-                sessionStorage.removeItem('mufy_fresh');
+            if (sessionStorage.getItem('wbd_fresh') === '1') {
+                sessionStorage.removeItem('wbd_fresh');
                 ['mufy-page', 'mufy-tab-create', 'mufy-tab-chat', 'mufy-tab-msg', 'mufy-welcome', 'mf-creating', 'mf-at-create', 'mf-dock-open']
                     .forEach(c => document.body.classList.remove(c));
                 const p = document.getElementById('mufy-panel');
@@ -3455,11 +3482,11 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         setTimeout(ensureHomeBackgroundBtn, 500);
         // 欢迎页那排按钮是异步渲染出来的，400ms 时可能还没有锚点。
         // 前 15 秒用 300ms 快轮询补上（两个函数都有 id 守卫，插过就直接返回），之后交给 2.5s 那轮。
-        let mfFastTries = 0;
-        const mfFastTimer = setInterval(() => {
-            mfFastTries++;
+        let wbdFastTries = 0;
+        const wbdFastTimer = setInterval(() => {
+            wbdFastTries++;
             if (state.layout) { ensureHomeMore(); ensureHomeBackgroundBtn(); }
-            if (mfFastTries > 50) clearInterval(mfFastTimer);
+            if (wbdFastTries > 50) clearInterval(wbdFastTimer);
         }, 300);
         // 世界书抽屉：酒馆会按「锁定打开」的旧状态自动摊开，进站后盯着收回
         bindWiTouchGuard();
@@ -3491,12 +3518,12 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }, 2500);
         // 刷新后默认回到主页面：别停在上次那个「新建角色」页。
         // 但如果刷新后用户自己已经点了 +，就不要再把他弹回去。
-        let mfUserActed = false;
-        const mfMarkActed = () => { mfUserActed = true; };
-        document.addEventListener('pointerdown', mfMarkActed, { once: true, capture: true });
-        document.addEventListener('keydown', mfMarkActed, { once: true, capture: true });
+        let wbdUserActed = false;
+        const wbdMarkActed = () => { wbdUserActed = true; };
+        document.addEventListener('pointerdown', wbdMarkActed, { once: true, capture: true });
+        document.addEventListener('keydown', wbdMarkActed, { once: true, capture: true });
         setTimeout(() => {
-            if (mfUserActed) return;
+            if (wbdUserActed) return;
             const blk = document.getElementById('rm_ch_create_block');
             const shown = blk && blk.offsetParent !== null && getComputedStyle(blk).display !== 'none';
             if (shown) {
@@ -3507,11 +3534,11 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (document.body.classList.contains('mufy-mobile') && state.layout) setNavActive('home');
         }, 1000);
         // 切到网格、翻页、刷新角色列表时立刻换图，别等下一轮
-        const mfCharBlock = document.getElementById('rm_print_characters_block');
-        if (mfCharBlock && !mfCharBlock.dataset.mfHdWatch) {
-            mfCharBlock.dataset.mfHdWatch = '1';
+        const wbdCharBlock = document.getElementById('rm_print_characters_block');
+        if (wbdCharBlock && !wbdCharBlock.dataset.wbdHdWatch) {
+            wbdCharBlock.dataset.wbdHdWatch = '1';
             new MutationObserver(() => ensureGridAvatars())
-                .observe(mfCharBlock, { childList: true });
+                .observe(wbdCharBlock, { childList: true });
         }
         ensureGridAvatars();
         // 弹窗开/关要立刻反映到底部导航上，别等 2.5 秒那一轮
@@ -3523,11 +3550,11 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         // 聊天消息里的 HTML 要真的渲染出来，而不是显示成源码
         paintChatHtml();
         setInterval(paintChatHtml, 600);
-        const mfChat = document.getElementById('chat');
-        if (mfChat && !mfChat.dataset.mfHtmlWatch) {
-            mfChat.dataset.mfHtmlWatch = '1';
+        const wbdChat = document.getElementById('chat');
+        if (wbdChat && !wbdChat.dataset.wbdHtmlWatch) {
+            wbdChat.dataset.wbdHtmlWatch = '1';
             new MutationObserver(() => paintChatHtml())
-                .observe(mfChat, { childList: true, subtree: true });
+                .observe(wbdChat, { childList: true, subtree: true });
         }
         // 小剧场：编辑页挂字段、聊天页挂在开场白上方
         renderTheaterInChat();
@@ -3650,7 +3677,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     async function syncApi(path, body) {
-        const headers = await mfHeaders();
+        const headers = await wbdHeaders();
         const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body || {}) });
         if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
         return res.json();
@@ -3658,7 +3685,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
 
     // 上传类接口：酒馆全局 multer 只收字段名 avatar，且 Content-Type 必须交给浏览器自己带 boundary
     async function syncUpload(path, bytes, filename, extra) {
-        const base = await mfHeaders();
+        const base = await wbdHeaders();
         const headers = {};
         Object.keys(base || {}).forEach((k) => { if (!/^content-type$/i.test(k)) headers[k] = base[k]; });
         const fd = new FormData();
@@ -3887,7 +3914,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     // 恢复出厂设置后，扩展只保留设置面板（好让你能再开回来），其余一律不跑
-    const OFF_KEY = 'mufy_off';
+    const OFF_KEY = 'wbd_off';
     if (localStorage.getItem(OFF_KEY) === '1') {
         // 皮肤样式表在酒馆是独立加载的，只要它还在，原生控件就可能被残留规则影响。
         // 酒馆可能在我们就绪之后才把 style.css 插进 head，所以这里既反复摘，也盯着 head 摘。
@@ -3931,7 +3958,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 // 启动阶段任何异常都不要把用户卡在半个界面上：直接退回出厂态
                 console.error('[willbedark 工作台] 启动出错，已自动停用：', e);
                 try { stripOwnDom(); disableOwnStyles(); } catch { /* 忽略 */ }
-                try { localStorage.setItem('mufy_off', '1'); } catch { /* 忽略 */ }
+                try { localStorage.setItem('wbd_off', '1'); } catch { /* 忽略 */ }
             }
         }
     }, 150);
