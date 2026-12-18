@@ -1,3 +1,4 @@
+import { setCharacterId } from '../../../../script.js';
 'use strict';
 /**
  * willbedark 工作台 —— 角色卡实时预览 + willbedark 皮肤
@@ -60,7 +61,7 @@
         } catch { /* 忽略 */ }
     })();
 
-    const BUILD_TAG = '0.9.60';
+    const BUILD_TAG = '0.9.61';
     try {
         if (localStorage.getItem('wbd_build') !== BUILD_TAG) {
             localStorage.setItem('wbd_build', BUILD_TAG);
@@ -3685,6 +3686,23 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         return editAvatar() || '';
     }
 
+    // 当前正在编辑的角色对象：先按名字匹配，再按头像匹配；新建的卡匹配不上就返回 null
+    function editedCharacter() {
+        const c = stCtx();
+        if (!c || !Array.isArray(c.characters)) return null;
+        const typed = nameTyped();
+        if (typed) {
+            const hit = c.characters.find(x => x && x.name === typed);
+            if (hit) return hit;
+        }
+        const av = editAvatar();
+        if (av) {
+            const hit = c.characters.find(x => x && x.avatar === av);
+            if (hit) return hit;
+        }
+        return null;
+    }
+
     function theaterOf(ch) {
         return extOf(ch, THEATER_KEY);
     }
@@ -3750,6 +3768,31 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
         // 顺序必须是「窗口美化」在上、「HTML开场」在下
         if (win.nextElementSibling !== wrap) win.insertAdjacentElement('afterend', wrap);
+        // 3) 局部正则入口（挂在开场白下面）：点开酒馆原生的「新建局部正则」编辑器，绑定当前卡
+        let rwrap = document.getElementById('mf-regex-wrap');
+        if (!rwrap || !rwrap.isConnected) {
+            rwrap = document.createElement('div');
+            rwrap.id = 'mf-regex-wrap';
+            rwrap.className = 'mf-theater-wrap flex-container flexFlowColumn flex1';
+            rwrap.innerHTML = '<div class="title_restorable"><div class="flex-container alignitemscenter">'
+                + '<span class="mdhotkey_location">局部正则</span>'
+                + '</div></div>'
+                + '<button id="mf-regex-new-btn" type="button" class="menu_button mf-regex-btn">为当前角色卡建立正则</button>'
+                + '<div class="mf-theater-note">只作用于当前角色卡 · 保存后出现在「扩展 → Regex」的局部正则列表里</div>';
+            wrap.insertAdjacentElement('afterend', rwrap);
+        }
+        const regexBtn = rwrap.querySelector('#mf-regex-new-btn');
+        if (regexBtn && regexBtn.dataset.mfBound !== '1') {
+            regexBtn.dataset.mfBound = '1';
+            regexBtn.addEventListener('click', () => {
+                const ch = editedCharacter();
+                if (!ch) { toastLite('请先保存角色，再为它建立局部正则'); return; }
+                try { setCharacterId(ch); } catch { /* 兜底：拿不到就用当前活动角色 */ }
+                const opener = document.getElementById('open_scoped_editor');
+                if (!opener) { toastLite('没找到 Regex 入口，请先在扩展面板里打开 Regex'); return; }
+                opener.click();
+            });
+        }
         const ta = wrap.querySelector('#mf_theater_textarea');
         const wta = win.querySelector('#mf_wincss_textarea');
         // 只有名字对得上已存在的角色才回填，避免新建页面串到上一张卡的内容
