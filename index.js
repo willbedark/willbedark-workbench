@@ -19,7 +19,8 @@
         { key: 'personality', label: '性格', ids: ['personality_textarea'] },
         { key: 'scenario', label: '场景', ids: ['scenario_pole', 'scenario_textarea'] },
         { key: 'first', label: '开场白', ids: ['firstmessage_textarea', 'first_message_textarea'] },
-        { key: 'theater', label: '小剧场', ids: ['mf_theater_textarea'] },
+        { key: 'wincss', label: '窗口美化', ids: ['mf_wincss_textarea'] },
+        { key: 'theater', label: 'HTML开场', ids: ['mf_theater_textarea'] },
         { key: 'example', label: '示例对话', ids: ['mes_example_textarea', 'example_messages_textarea'] },
         { key: 'notes', label: '作者备注', ids: ['creator_notes_textarea'] },
         { key: 'version', label: '版本', ids: ['character_version_textarea'] },
@@ -59,7 +60,7 @@
         } catch { /* 忽略 */ }
     })();
 
-    const BUILD_TAG = '0.9.53';
+    const BUILD_TAG = '0.9.58';
     try {
         if (localStorage.getItem('wbd_build') !== BUILD_TAG) {
             localStorage.setItem('wbd_build', BUILD_TAG);
@@ -301,7 +302,7 @@
             }
         }
 
-        // 小剧场：只给玩家看的 HTML，摆在开场白上面，和聊天页保持一致
+        // HTML开场：只给玩家看的 HTML，摆在开场白上面，和聊天页保持一致
         const thRaw = prep(theater);
         const theaterBlock = hasHtml(thRaw) ? `<div class="mfy-theater">${subst(thRaw, char, user)}</div>` : '';
         const list = rows.length ? rows.join('') : '<div class="mfy-empty">还没有开场白，先在上面写两句试试</div>';
@@ -426,7 +427,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         if (!stage || !cardCss) return false;
         doc.body.setAttribute('data-mfy-theme', state.theme);
         doc.documentElement.setAttribute('data-mfy-mode', state.mode);
-        cardCss.textContent = [pickedCss(), state.userCss].filter(Boolean).join('\n');
+        cardCss.textContent = [pickedCss(), readField('wincss'), state.userCss].filter(Boolean).join('\n');
         const scroller = stage.querySelector('.mfy-chat');
         const keep = scroller ? scroller.scrollTop : 0;
         stage.innerHTML = state.mode === 'raw' ? buildRaw(char, user) : buildChat(char, user);
@@ -446,7 +447,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     function renderInline(force) {
         const frame = document.getElementById('mf-inline-frame');
         if (!frame || !frame.contentDocument) return;
-        const sig = [readName(), readField('description'), readField('first'), readField('theater'), readField('example')].join('\u0001');
+        const sig = [readName(), readField('description'), readField('first'), readField('wincss'), readField('theater'), readField('example')].join('\u0001');
         if (!force && sig === inlineSig) return;
         inlineSig = sig;
         const keepMode = state.mode;
@@ -704,8 +705,8 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             if (!b) return;
             e.preventDefault();
             e.stopPropagation();
-            openDrawerById(b.dataset.wbdDrawer, true);
-            if (b.dataset.wbdDrawer === 'ai-config-button') {
+            openDrawerById(b.dataset.mfDrawer, true);
+            if (b.dataset.mfDrawer === 'ai-config-button') {
                 setTimeout(() => {
                     document.getElementById('respective-presets-block')?.scrollIntoView({ block: 'start' });
                 }, 350);
@@ -939,7 +940,7 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     <input type="file" accept=".zip" id="mufy-sync-file" style="display:none;">
   </div>
   <small id="mufy-sync-status" style="display:block;opacity:.8;margin:2px 0 4px;min-height:1.2em;"></small>
-  <small>导出范围：角色卡（含小剧场与开场白）、聊天记录、世界书、背景图。导入只新增、绝不覆盖：本地已有的同名角色保留本地那份，同名聊天/世界书/背景自动加「(同步 时间)」后缀并存。</small>
+  <small>导出范围：角色卡（含 HTML开场、窗口美化、开场白）、聊天记录、世界书、背景图。导入只新增、绝不覆盖：本地已有的同名角色保留本地那份，同名聊天/世界书/背景自动加「(同步 时间)」后缀并存。</small>
   <small>面板右下角有紫色 M 浮钮。在角色卡编辑框里写 HTML / &lt;style&gt;，预览会立刻跟着变，不用保存。</small>
   <small id="mufy-diag" style="opacity:.65;display:block;margin-top:6px;"></small>
 </div>`;
@@ -967,8 +968,16 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             if (localStorage.getItem('wbd_off') === '1') {
                 if (!cb.checked) { cb.checked = false; return; }   // 已经关着了，取消勾选不做事
                 localStorage.removeItem('wbd_off');
+                // 复苏＝回到出厂默认的那套开关（不是只打开 UI 包，否则 side/scopeCss 会停在出厂值）
                 UI_PACK_FLAGS.forEach(f => { state[f] = true; });
                 state.skin = true;
+                state.side = true;
+                state.scopeCss = true;
+                state.showExamples = true;
+                state.applyToChat = false;
+                state.tempBubble = true;
+                state.theme = 'dark';
+                state.userCss = '';
                 // 出场态是冷启动：别把上次的「面板开着 / 停在某个页」带回来，那会像卡死
                 state.open = false;
                 state.autoOpen = false;
@@ -1362,6 +1371,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 }
                 // 左上角返回：从聊天页回「消息列表」（不是角色卡详情）
                 if (e.target.closest('.mf-mt-back')) {
+                    hideTopBarBriefly();
+                    pageCurtain(200);
                     openChatsPage();
                     return;
                 }
@@ -1529,7 +1540,12 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             .replace(/"/g, '&quot;');
     }
 
-    async function fetchAllChats() {
+    // 聊天列表缓存：来回切页不必每次都等接口，20 秒内直接用上一份
+    let chatsCache = null;
+    let chatsCacheAt = 0;
+
+    async function fetchAllChats(force) {
+        if (!force && chatsCache && Date.now() - chatsCacheAt < 20000) return chatsCache;
         const ctx = stCtx();
         if (!ctx) return [];
         try {
@@ -1539,12 +1555,15 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 body: JSON.stringify({ max: 1000, pinned: {} }),
                 cache: 'no-cache',
             });
-            if (!res.ok) return [];
+            if (!res.ok) return chatsCache || [];
             const data = await res.json();
-            return Array.isArray(data) ? data : [];
+            const arr = Array.isArray(data) ? data : [];
+            chatsCache = arr;
+            chatsCacheAt = Date.now();
+            return arr;
         } catch (e) {
             console.warn('[willbedark 工作台] 读取聊天列表失败', e);
-            return [];
+            return chatsCache || [];
         }
     }
 
@@ -1589,6 +1608,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             const file = normChatFile(it.dataset.file);
             const group = it.dataset.group;
             const avatar = it.dataset.avatar || '';
+            // 先把角色图铺到背景层，再接后面的异步流程，避免进聊天时先闪酒馆背景
+            if (avatar && !group) previewChatBg(avatar);
             closeChatsPage();
             closeMobileDrawers();
             try {
@@ -1632,22 +1653,30 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         return page;
     }
 
-    async function renderChatsPage() {
-        const page = buildChatsPage();
+    // 首屏最多画 80 条：存档几百条时一次性建几百个节点，手机上就是那一下白屏卡顿
+    const CHATS_MAX = 80;
+    function drawChatsPage(chats) {
+        const page = document.getElementById(CHATS_ID);
+        if (!page) return;
         const list = page.querySelector('.mf-chats-list');
         const count = page.querySelector('.mf-chats-count');
-        list.innerHTML = '<div class="mf-chats-empty">读取中…</div>';
-        const ctx = stCtx();
-        const chats = await fetchAllChats();
+        if (!list) return;
         if (!chats.length) {
+            if (list.dataset.sig === 'empty') return;
+            list.dataset.sig = 'empty';
             list.innerHTML = '<div class="mf-chats-empty">还没有聊天存档</div>';
-            count.textContent = '';
+            if (count) count.textContent = '';
             return;
         }
+        const ctx = stCtx();
         const chars = (ctx && ctx.characters) || [];
         const groups = (ctx && ctx.groups) || [];
-        count.textContent = chats.length + ' 个';
-        list.innerHTML = chats.map(c => {
+        const shown = chats.slice(0, CHATS_MAX);
+        const sig = shown.map(c => (c.file_id || c.file_name || '') + ':' + (c.mes || 0)).join('|') + '#' + chats.length;
+        if (list.dataset.sig === sig) return;
+        list.dataset.sig = sig;
+        if (count) count.textContent = chats.length + ' 个';
+        list.innerHTML = shown.map(c => {
             const ch = chars.find(x => x.avatar === c.avatar);
             const gp = groups.find(x => String(x.id) === String(c.group));
             const name = (ch && ch.name) || (gp && gp.name) || '未知角色';
@@ -1672,6 +1701,20 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 + '<div class="mf-chat-preview">' + preview + '</div></div>'
                 + '</div>';
         }).join('');
+        if (chats.length > shown.length) {
+            list.insertAdjacentHTML('beforeend',
+                '<div class="mf-chats-more">只显示最近 ' + shown.length + ' 条，共 ' + chats.length + ' 条</div>');
+        }
+    }
+
+    // 先用缓存立刻画（有缓存就是 0 等待），再后台刷一遍最新的
+    async function renderChatsPage() {
+        const page = buildChatsPage();
+        const list = page.querySelector('.mf-chats-list');
+        if (chatsCache && chatsCache.length) drawChatsPage(chatsCache);
+        else if (list && !list.dataset.sig) list.innerHTML = '<div class="mf-chats-empty">读取中…</div>';
+        const chats = await fetchAllChats();
+        drawChatsPage(chats);
     }
 
     function openChatsPage() {
@@ -1679,6 +1722,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const page = buildChatsPage();
         page.classList.add('on');
         document.body.classList.add('mufy-chats-open');
+        // 每次进来都重新问一次服务器：新建/删除过的会话要立刻看得见
+        chatsCacheAt = 0;
         void renderChatsPage();
     }
 
@@ -1686,6 +1731,56 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const page = document.getElementById(CHATS_ID);
         if (page) page.classList.remove('on');
         document.body.classList.remove('mufy-chats-open');
+    }
+
+    // 离开聊天页/离开编辑页那一瞬间会「闪一下旧界面」：先临时把旧界面的层盖掉，
+    // 等新页面画好（约 0.9 秒）再放开，避免看到角色导航栏、角色列表闪一下
+    let mtopVeilTo = null;
+    let rightVeilTo = null;
+    let curtainTo = null;
+    // 整屏帘子：切页时先盖住旧界面（同色底，看起来像淡入），新页面画好在帘子后面完成
+    function pageCurtain(ms) {
+        let c = document.getElementById('mf-switch-veil');
+        if (!c) {
+            c = document.createElement('div');
+            c.id = 'mf-switch-veil';
+            document.body.appendChild(c);
+        }
+        c.style.transition = 'none';
+        c.style.opacity = '1';
+        c.style.display = 'block';
+        void c.offsetWidth;
+        if (curtainTo) clearTimeout(curtainTo);
+        curtainTo = setTimeout(() => {
+            curtainTo = null;
+            c.style.transition = 'opacity .18s linear';
+            c.style.opacity = '0';
+            setTimeout(() => {
+                if (c.style.opacity === '0') c.style.display = 'none';
+            }, 220);
+        }, Math.max(60, ms || 220));
+    }
+    function hideTopBarBriefly(ms) {
+        document.body.classList.add('mf-no-mtop');
+        if (mtopVeilTo) clearTimeout(mtopVeilTo);
+        mtopVeilTo = setTimeout(() => {
+            mtopVeilTo = null;
+            document.body.classList.remove('mf-no-mtop');
+        }, ms || 900);
+    }
+    function veilCharsPanel(ms) {
+        document.body.classList.add('mf-veil-right');
+        if (rightVeilTo) clearTimeout(rightVeilTo);
+        rightVeilTo = setTimeout(() => {
+            rightVeilTo = null;
+            document.body.classList.remove('mf-veil-right');
+        }, ms || 1400);
+    }
+    // 上一轮留下的遮罩不能在下一轮开始时还挂着（否则新页面会被莫名藏住）
+    function clearVeils() {
+        if (mtopVeilTo) { clearTimeout(mtopVeilTo); mtopVeilTo = null; }
+        if (rightVeilTo) { clearTimeout(rightVeilTo); rightVeilTo = null; }
+        document.body.classList.remove('mf-no-mtop', 'mf-veil-right');
     }
 
     function buildMobileNav() {
@@ -1700,36 +1795,53 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 const it = e.target.closest('[data-bn]');
                 if (!it) return;
                 const k = it.dataset.bn;
+                clearVeils();
+                pageCurtain(200);
                 if (k === 'home') {
                     // 1号＝主页面：关掉所有子页面直接回首页，再点一次也是回首页
+                    hideTopBarBriefly();
+                    veilCharsPanel();
                     setNavActive('home');
                     closeChatsPage();
                     closeMobileDrawers();
-                    resetCharsPanel();
+                    endPreviewChatBg();
+                    // 不再点「角色列表」：从编辑表单回主页时点它会把整张列表重绘一遍，
+                    // 屏幕上就是「先闪一下角色列表」。编辑表单留在原地，下次进「创建」时再收。
                     goWelcome();
                 } else if (k === 'chats') {
                     // 2号＝消息：整页列出全部聊天存档
+                    // 从聊天页进来时先把角色导航栏盖掉，别让它在新页面上闪一下
+                    hideTopBarBriefly();
+                    veilCharsPanel();
                     setNavActive('chats');
                     closeMobileDrawers();
-                    resetCharsPanel();
+                    // 这里不再点「角色列表」：那会整张重绘，就是「点消息卡一下」的来源。
+                    // 编辑表单留在原处不动，等下次进「创建」时再收。
                     openChatsPage();
                 } else if (k === 'create') {
                     // 3号＋＝角色管理（列表 + 新建 + 世界书），页面化不是弹窗
+                    hideTopBarBriefly();
                     setNavActive('create');
                     closeChatsPage();
-                    resetCharsPanel();
+                    // 已经停在列表页时不必再点一次「角色列表」，那会白白重绘整张列表（手机上就是那一下卡）
+                    // 但抽屉没开、或正停在编辑表单上时，必须点一次把它带回列表状态
+                    if (!rightNavOpen() || charEditorOpen() || popupOpen()) resetCharsPanel();
                     ctTab = 'chars';
                     ensureCharsTabs();
                     enterCreateTransition();
                     openDrawerById('rightNavHolder', true);
-                    fireClick('#rm_button_create', 60);
+                    fireClick('#rm_button_create');
+                    // 抽屉刚展开时那一下点击偶尔会被 ST 自己的面板动画吃掉，补一次（成功就不再补）
+                    setTimeout(() => { if (!charEditorOpen()) fireClick('#rm_button_create'); }, 280);
                 } else if (k === 'ext') {
                     // 4号＝扩展程序
+                    hideTopBarBriefly();
                     setNavActive('ext');
                     closeChatsPage();
                     openDrawerById('extensions-settings-button', true);
                 } else if (k === 'me') {
                     // 5号＝用户设定管理（Persona Management）：默认停在面具列表
+                    hideTopBarBriefly();
                     setNavActive('me');
                     closeChatsPage();
                     setPersonaView('list');
@@ -1754,22 +1866,57 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         if (show) show.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }
 
-    // 进「新建角色」的一瞬间先把列表压住，等名字输入框出现再放出来；
-    // 硬上限压到 450ms，返回列表时绝不能再等
+    // 进「新建角色」的一瞬间先把角色列表压住，等编辑表单出现再放出来；
+    // 0.9.54 起改用 requestAnimationFrame 轮询 + 800ms 硬上限：
+    // 以前用 30ms 定时器 + 2.5 秒上限，遮罩把面板也藏了，导致检测永远为 false，
+    // 每次点＋都要干等满 2.5 秒，手机上就是那一下卡死感。
     let createWatchIv = null;
+    let createWatchTo = null;
     function endCreateTransition() {
-        if (createWatchIv) { clearInterval(createWatchIv); createWatchIv = null; }
+        if (createWatchIv) {
+            cancelAnimationFrame(createWatchIv);
+            clearInterval(createWatchIv);
+            createWatchIv = null;
+        }
+        if (createWatchTo) { clearTimeout(createWatchTo); createWatchTo = null; }
         document.body.classList.remove('mf-creating');
     }
     function enterCreateTransition() {
         if (editorPageOpen()) return;
         document.body.classList.add('mf-creating');
-        if (createWatchIv) clearInterval(createWatchIv);
-        const t0 = Date.now();
-        // 必须等编辑表单真的显示出来才撤遮蔽，不能靠固定毫秒猜（猜短了就会闪一下列表）
-        createWatchIv = setInterval(() => {
-            if (editorPageOpen() || Date.now() - t0 > 2500) endCreateTransition();
-        }, 30);
+        if (createWatchIv) { cancelAnimationFrame(createWatchIv); clearInterval(createWatchIv); }
+        // 桌面/后台标签页里 rAF 可能被节流，兜一条纯计时器的保险，最长也就 1 秒
+        if (createWatchTo) clearTimeout(createWatchTo);
+        createWatchTo = setTimeout(endCreateTransition, 1000);
+        const t0 = performance.now();
+        const tick = () => {
+            createWatchIv = null;
+            if (editorPageOpen() || performance.now() - t0 > 1000) { endCreateTransition(); return; }
+            createWatchIv = requestAnimationFrame(tick);
+        };
+        createWatchIv = requestAnimationFrame(tick);
+    }
+
+    // 右侧抽屉是不是已经展开着
+    function rightNavOpen() {
+        const panel = document.getElementById('right-nav-panel');
+        if (!panel) return false;
+        return !panel.classList.contains('closedDrawer');
+    }
+
+    // 角色详情弹窗是不是开着
+    function popupOpen() {
+        const p = document.getElementById('character_popup');
+        if (!p) return false;
+        return getComputedStyle(p).display !== 'none';
+    }
+
+    // 当前是不是停在「创建 / 编辑角色」的表单上（不是列表）
+    function charEditorOpen() {
+        const b = document.getElementById('rm_ch_create_block');
+        if (!b) return false;
+        const st = getComputedStyle(b);
+        return st.display !== 'none' && b.getBoundingClientRect().height > 0;
     }
 
     // 把角色面板复位到“角色列表”，避免上次点＋留下的新建角色表单串到别的页面
@@ -1951,15 +2098,35 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const ch = c && c.characters ? c.characters[c.characterId] : null;
         return ch && ch.avatar ? ch.avatar : '';
     }
+    // 这个角色到底有没有真图：空、none、之前加载失败过的一律当「没图」
+    const bgBadAva = new Set();
     function ensureChatBgLayer() {
         let el = document.getElementById('mf-chat-bg');
         if (el) return el;
         el = document.createElement('div');
         el.id = 'mf-chat-bg';
         el.innerHTML = '<img class="mf-cbg-img" alt=""><div class="mf-cbg-scrim"></div>';
+        // 没图的角色（avatar 为空 / none / 文件不存在）：别让这张图留在层上闪一下
+        const im = el.querySelector('.mf-cbg-img');
+        im.addEventListener('error', () => {
+            const src = im.getAttribute('src') || '';
+            const m = src.match(/\/characters\/(.+)$/);
+            if (m) { try { bgBadAva.add(decodeURIComponent(m[1])); } catch { /* 忽略 */ } }
+            im.removeAttribute('src');
+            im.removeAttribute('data-src');
+            el.classList.remove('on');
+            document.body.classList.remove('mufy-chatbg', 'mufy-chatbg-pre');
+        });
         document.body.appendChild(el);
         ensureChatVeil();
         return el;
+    }
+    // 这个角色到底有没有真图：空、none、之前加载失败过的一律当「没图」
+    function hasCharImg(ava) {
+        if (!ava) return false;
+        if (/^\s*none\s*$/i.test(ava)) return false;
+        if (bgBadAva.has(ava)) return false;
+        return true;
     }
     function ensureChatVeil() {
         let v = document.getElementById('mf-dim');
@@ -2006,18 +2173,65 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         if (cr && cr.offsetParent !== null) return false;
         return !!document.querySelector('#chat .mes');
     }
-    function syncChatBg() {
-        const ava = activeAvatarFile();
+    // 点开某个聊天时先用它的角色图把背景铺上，避免「先闪一下酒馆背景、再变角色图」
+    let chatBgPendingTo = null;
+    let chatBgPendingAva = '';
+    function previewChatBg(avatar) {
+        if (!hasCharImg(avatar)) {
+            // 这个角色没有图：不铺背景，也就不会闪出酒馆那张默认问号头像
+            chatBgPendingAva = '';
+            if (chatBgPendingTo) { clearTimeout(chatBgPendingTo); chatBgPendingTo = null; }
+            const layer0 = ensureChatBgLayer();
+            layer0.classList.remove('on');
+            document.body.classList.remove('mufy-chatbg', 'mufy-chatbg-pre');
+            return;
+        }
+        chatBgPendingAva = avatar;
         const el = ensureChatBgLayer();
         const img = el.querySelector('.mf-cbg-img');
-        // 高清：直接用原图 /characters/<file>，不用缩略图
-        const url = ava ? '/characters/' + encodeURIComponent(ava) : '';
+        const url = '/characters/' + encodeURIComponent(avatar);
+        if (img.getAttribute('data-src') !== url) {
+            img.setAttribute('data-src', url);
+            img.src = url;
+        }
+        const cfg = chatBgCfg(avatar);
+        applyChatBgFilter(img, cfg.clarity, cfg.bright, cfg.imgBright);
+        el.classList.add('on');
+        // 先把主页那层磨砂撤掉，否则点进聊天的一瞬间还盖着「主页玻璃」
+        document.body.classList.remove('mufy-welcome');
+        document.body.classList.add('mufy-chatbg', 'mufy-chatbg-pre');
+        const veil = ensureChatVeil();
+        const dimV = (100 - cfg.bright) / 100;
+        veil.style.opacity = String(dimV);
+        veil.style.display = cfg.bright < 100 ? 'block' : 'none';
+        if (chatBgPendingTo) clearTimeout(chatBgPendingTo);
+        // 打开失败/退回首页时兜底撤掉，别让角色图一直挂在主页面上
+        chatBgPendingTo = setTimeout(() => {
+            chatBgPendingTo = null;
+            document.body.classList.remove('mufy-chatbg-pre');
+            syncChatBg();
+        }, 4000);
+    }
+    function endPreviewChatBg() {
+        if (chatBgPendingTo) { clearTimeout(chatBgPendingTo); chatBgPendingTo = null; }
+        chatBgPendingAva = '';
+        document.body.classList.remove('mufy-chatbg-pre');
+    }
+
+    function syncChatBg() {
+        const ava = (document.body.classList.contains('mufy-chatbg-pre') && chatBgPendingAva) ? chatBgPendingAva : activeAvatarFile();
+        const el = ensureChatBgLayer();
+        const img = el.querySelector('.mf-cbg-img');
+        // 高清：直接用原图 /characters/<file>，不用缩略图；没图的角色一律不铺
+        const url = hasCharImg(ava) ? '/characters/' + encodeURIComponent(ava) : '';
         if (url && img.getAttribute('data-src') !== url) {
             img.setAttribute('data-src', url);
             img.src = url;
         }
         const cfg = chatBgCfg(ava);
-        const on = !!url && document.body.classList.contains('mufy-mobile') && chatPageOpen();
+        const pre = document.body.classList.contains('mufy-chatbg-pre');
+        const on = !!url && document.body.classList.contains('mufy-mobile') && (chatPageOpen() || pre);
+        if (chatPageOpen() && pre) endPreviewChatBg();
         el.classList.toggle('on', on);
         document.body.classList.toggle('mufy-chatbg', on);
         // 清晰度 0 = 完全清晰（blur 0、无遮罩），100 = 最强虚化；亮度 0 = 全黑，100 = 原图最高亮度
@@ -2494,10 +2708,10 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             const t = e.target;
             if (!t || typeof t.closest !== 'function') return;
             if (t.closest('#rm_button_create')) enterCreateTransition();
-            // 角色面板里任何点击都可能是在切到创建/编辑页，立刻把「小剧场」字段挂上去，别等 600ms 那轮
+            // 角色面板里任何点击都可能是在切到创建/编辑页，立刻把「窗口美化 / HTML开场」字段挂上去，别等 600ms 那轮
             if (t.closest('#right-nav-panel') || t.closest('#rm_button_characters')) setTimeout(ensureTheaterField, 120);
             if (t.closest('#rm_button_back') || t.closest('#rm_button_characters') || t.closest('#mufy-bnav [data-bn]')) endCreateTransition();
-            // 保存角色后，把「小剧场」写回角色卡（不参与提示词）
+            // 保存角色后，把「HTML开场 / 窗口美化」写回角色卡（不参与提示词）
             if (t.closest('#create_button')) setTimeout(saveTheater, 1000);
         }, true);
 
@@ -2949,7 +3163,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         // 必须先确认右侧抽屉是开着的；抽屉收起时里面的表单仍有尺寸，
         // 只看 firstMessageWrapper 会在聊天页/列表页也冒出预览条
         const panel = document.getElementById('right-nav-panel');
-        if (!panel || panel.classList.contains('closedDrawer') || panel.getBoundingClientRect().width === 0) return false;
+        if (!panel || panel.classList.contains('closedDrawer')) return false;
         const block = document.getElementById('rm_ch_create_block');
         if (!block) return false;
         const st = getComputedStyle(block);
@@ -3000,25 +3214,93 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         renderInline();
     }
 
-    // 「API 连接」抽屉：左上角补一个返回键，回主页面
+    // 主页整屏磨砂层：酒馆自带的模糊只盖 #sheld，屏幕最顶上会漏一条清晰的背景，
+    // 这里自己铺一层从顶到底的玻璃，顶部不再有分界线
+    function ensureHomeFrost() {
+        if (document.getElementById('mf-home-frost')) return;
+        const d = document.createElement('div');
+        d.id = 'mf-home-frost';
+        document.body.appendChild(d);
+    }
+
+    // 「API 连接」页（#rm_api_block）：在标题「API 连接配置」左边贴一个返回键，回主页面
     function ensureApiBack() {
-        const panel = document.getElementById('left-nav-panel');
+        const panel = document.getElementById('rm_api_block') || document.getElementById('left-nav-panel');
         if (!panel || !panel.isConnected) return;
-        if (panel.querySelector('.mf-api-back')) return;
-        const btn = document.createElement('div');
-        btn.className = 'mf-drawer-back mf-api-back';
-        btn.title = '返回主页面';
-        btn.innerHTML = '<i class="fa-solid fa-chevron-left"></i><span>返回</span>';
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const open = document.querySelector('.drawer-content.openDrawer');
-            const d = open ? open.closest('.drawer') : stDrawers().find(x => x.id === 'ai-config-button');
-            if (d) setDrawerOpen(d, false);
-            setNavActive('home');
-            syncBnav();
+        let btn = document.querySelector('.mf-api-back');
+        if (!btn) {
+            btn = document.createElement('div');
+            btn.className = 'mf-drawer-back mf-api-back';
+            btn.title = '返回主页面';
+            btn.innerHTML = '<i class="fa-solid fa-chevron-left"></i><span>返回</span>';
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const open = document.querySelector('.drawer-content.openDrawer');
+                const d = open ? open.closest('.drawer') : stDrawers().find(x => x.id === 'ai-config-button');
+                if (d) setDrawerOpen(d, false);
+                const lnav = document.getElementById('left-nav-panel');
+                const ld = lnav ? lnav.closest('.drawer') : null;
+                if (ld) setDrawerOpen(ld, false);
+                setNavActive('home');
+                syncBnav();
+            });
+        }
+        // 标题节点：最内层那个写着「API 连接配置」的小元素（h3/span 都认）
+        let title = null;
+        panel.querySelectorAll('h1,h2,h3,h4,h5,span,div,b,strong,label').forEach((el) => {
+            if (el.classList.contains('mf-api-back') || el.closest('.mf-api-back')) return;
+            const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!t || t.length > 20) return;
+            if (!/(API|接口)\s*连接/i.test(t)) return;
+            title = el; // 后命中的更靠里
         });
-        panel.insertBefore(btn, panel.firstChild);
+        const host = title || panel;
+        if (btn.parentElement !== host) host.insertBefore(btn, host.firstChild);
+        host.classList.add('mf-api-title');
+    }
+
+    // 「对话补全预设 / 高级格式化设置 / 用户设置」三个页面：左上角单独一排返回键，点了回主页面
+    const PAGE_BACK_TARGETS = [
+        { k: 'leftnav', sel: '#left-nav-panel' },
+        { k: 'advfmt', sel: '#AdvancedFormatting' },
+        { k: 'userset', sel: '#user-settings-block' },
+    ];
+    function pageBackHome(fromEl) {
+        // 先把它所在的那个抽屉关掉，再把其它抽屉一并收干净，最后回主页面
+        const dc = fromEl.closest('.drawer-content');
+        const d = dc ? dc.closest('.drawer') : null;
+        if (d) setDrawerOpen(d, false);
+        veilCharsPanel();
+        closeMobileDrawers();
+        closeChatsPage();
+        setNavActive('home');
+        syncBnav();
+        endPreviewChatBg();
+        goWelcome();
+    }
+    function ensurePageBackRows() {
+        PAGE_BACK_TARGETS.forEach((t) => {
+            const el = document.querySelector(t.sel);
+            if (!el || !el.isConnected) return;
+            let row = el.querySelector(':scope > .mf-pageback');
+            if (!row) {
+                row = document.createElement('div');
+                row.className = 'mf-pageback';
+                row.dataset.mfPb = t.k;
+                row.innerHTML = '<div class="mf-pb-btn"><i class="fa-solid fa-chevron-left"></i><span>返回</span></div>';
+                el.insertBefore(row, el.firstChild);
+            }
+            const btn = row.querySelector('.mf-pb-btn');
+            if (btn && btn.dataset.mfBound !== '1') {
+                btn.dataset.mfBound = '1';
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    pageBackHome(el);
+                });
+            }
+        });
     }
 
     // 「扩展程序」抽屉：标题单独占一排，下面压一条横线
@@ -3202,7 +3484,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         // 每个模块各自 try：任何一个出错都不许拖住后面的（实时预览就在这串里）
         const steps = [translateExt, ensureCreateActions, ensureCreateRightCol, ensureAdvBack, paintWorldMarks,
             ensureWelcomeHead, ensureBgBack, ensureCharBarLabels, ensureCharBarLayout, ensureApiBack,
-            ensureExtHead, ensureCreatePreview, ensureRenameRow, syncCreatePageFlag];
+            ensurePageBackRows,
+            ensureExtHead, ensureCreatePreview, ensureRenameRow, syncCreatePageFlag, ensureHomeFrost];
         for (const step of steps) {
             try { step(); } catch (err) { console.warn('[willbedark] step failed', step && step.name, err); }
         }
@@ -3286,22 +3569,87 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }
 
-    /* ---------- 小剧场：存在角色卡 data.extensions 里，只给人看，不进提示词、不占楼层 ---------- */
+    /* ---------- HTML开场 / 窗口美化：都存在角色卡 data.extensions 里，只给人看，不进提示词、不占楼层 ---------- */
     const THEATER_KEY = 'willbedark_theater';
+    const WINCSS_KEY = 'willbedark_window_css';
 
-    function theaterOf(ch) {
+    function extOf(ch, key) {
         try {
-            return (ch && ch.data && ch.data.extensions && ch.data.extensions[THEATER_KEY]) || '';
+            return (ch && ch.data && ch.data.extensions && ch.data.extensions[key]) || '';
         } catch {
             return '';
         }
     }
 
+    /* ---------- 这两栏（窗口美化 / HTML开场）额外在浏览器里留一份副本 ----------
+       酒馆保存角色时会重建编辑表单，我们挂在描述下面的输入框也跟着被重建，
+       于是「刚打完还没保存」的内容会瞬间变成空，再保存就把空写回角色卡。
+       所以输入时立刻在本地按头像记一份：读的时候服务器没有就用本地那份。 */
+    const LOOK_LOCAL_KEY = 'wbd_char_look_v1';
+    function lookAll() {
+        const m = safeParse(localStorage.getItem(LOOK_LOCAL_KEY) || '{}');
+        return (m && typeof m === 'object') ? m : {};
+    }
+    function lookOf(avatar) {
+        if (!avatar) return {};
+        const m = lookAll();
+        return (m && m[avatar]) || {};
+    }
+    function lookSet(avatar, patch) {
+        if (!avatar) return;
+        const m = lookAll();
+        m[avatar] = Object.assign({}, m[avatar] || {}, patch);
+        try { localStorage.setItem(LOOK_LOCAL_KEY, JSON.stringify(m)); } catch { /* 忽略 */ }
+    }
+    // 输入框被重建时用这个记住「用户最后一次打进去的东西」
+    let lookEls = { theater: null, wincss: null };
+    let lookVal = { theater: null, wincss: null, avatar: '', name: '' };
+    const lookSaveTo = { theater: null, wincss: null };
+
+    // 单栏直推服务器：一停手就先存一次，别等到点保存时表单已经被酒馆重建
+    async function pushLookField(key, value, avatar) {
+        if (!avatar) return;
+        try {
+            const ext = {};
+            ext[key === 'wincss' ? WINCSS_KEY : THEATER_KEY] = value || '';
+            const r = await fetch('/api/characters/merge-attributes', {
+                method: 'POST',
+                headers: await wbdHeaders(),
+                body: JSON.stringify({ avatar, data: { extensions: ext } }),
+            });
+            if (!r.ok) return;
+            const c = stCtx();
+            const hit = (c && Array.isArray(c.characters)) ? c.characters.find(x => x && x.avatar === avatar) : null;
+            if (hit) {
+                hit.data = hit.data || {};
+                hit.data.extensions = hit.data.extensions || {};
+                Object.assign(hit.data.extensions, ext);
+            }
+        } catch { /* 忽略 */ }
+    }
+    function nameTyped() {
+        const nameEl = document.getElementById('character_name_pole');
+        return nameEl && nameEl.value ? String(nameEl.value).trim() : '';
+    }
+    function editorAvatarNow() {
+        const typed = nameTyped();
+        const c = stCtx();
+        if (typed && c && Array.isArray(c.characters)) {
+            const hit = c.characters.find(x => x && x.name === typed);
+            if (hit && hit.avatar) return hit.avatar;
+        }
+        return editAvatar() || '';
+    }
+
+    function theaterOf(ch) {
+        return extOf(ch, THEATER_KEY);
+    }
+
     function theaterByAvatar(avatar) {
         const c = stCtx();
-        if (!c || !Array.isArray(c.characters) || !avatar) return '';
+        if (!c || !Array.isArray(c.characters) || !avatar) return lookOf(avatar).theater || '';
         const hit = c.characters.find(x => x && x.avatar === avatar);
-        return theaterOf(hit);
+        return theaterOf(hit) || lookOf(avatar).theater || '';
     }
 
     function theaterCurrent() {
@@ -3310,24 +3658,57 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         return theaterOf(c.characters[c.characterId]);
     }
 
-    // 编辑页：描述下面那块「小剧场」输入框
+    // 当前角色自己的「窗口美化」CSS
+    function windowCssOf(ch) {
+        return extOf(ch, WINCSS_KEY);
+    }
+    function windowCssByAvatar(avatar) {
+        const c = stCtx();
+        if (!c || !Array.isArray(c.characters) || !avatar) return lookOf(avatar).wincss || '';
+        const hit = c.characters.find(x => x && x.avatar === avatar);
+        return windowCssOf(hit) || lookOf(avatar).wincss || '';
+    }
+    function windowCssCurrent() {
+        const c = stCtx();
+        if (!c || !Array.isArray(c.characters)) return '';
+        return windowCssOf(c.characters[c.characterId]);
+    }
+
+    // 编辑页：描述下面先「窗口美化」（CSS），再「HTML开场」
     function ensureTheaterField() {
         const host = document.getElementById('descriptionWrapper');
         if (!host) return;
+        // 1) 窗口美化
+        let win = document.getElementById('mf-wincss-wrap');
+        if (!win || !win.isConnected) {
+            win = document.createElement('div');
+            win.id = 'mf-wincss-wrap';
+            win.className = 'mf-theater-wrap flex-container flexFlowColumn flex1';
+            win.innerHTML = '<div class="title_restorable"><div class="flex-container alignitemscenter">'
+                + '<span class="mdhotkey_location">窗口美化</span>'
+                + '</div></div>'
+                + '<textarea id="mf_wincss_textarea" class="mdHotkeys" spellcheck="false" placeholder="写这个角色聊天窗口的 CSS：选择器同酒馆消息结构，例如 .mes_text { color:#fff }"></textarea>'
+                + '<div class="mf-theater-note">只作用于这个角色的聊天窗口 · 不进提示词 · 下面实时预览同步生效</div>';
+            host.appendChild(win);
+        }
+        // 2) HTML开场
         let wrap = document.getElementById('mf-theater-wrap');
         if (!wrap || !wrap.isConnected) {
             wrap = document.createElement('div');
             wrap.id = 'mf-theater-wrap';
             wrap.className = 'mf-theater-wrap flex-container flexFlowColumn flex1';
             wrap.innerHTML = '<div class="title_restorable"><div class="flex-container alignitemscenter">'
-                + '<span class="mdhotkey_location">小剧场</span>'
+                + '<span class="mdhotkey_location">HTML开场</span>'
                 + '</div></div>'
                 + '<textarea id="mf_theater_textarea" class="mdHotkeys" placeholder="放只给玩家看的 HTML：不发给 AI、不算楼层，聊天时显示在开场白上方"></textarea>'
                 + '<div class="mf-theater-note">只展示给玩家 · 不进提示词 · 不占楼层</div>';
             host.appendChild(wrap);
         }
+        // 顺序必须是「窗口美化」在上、「HTML开场」在下
+        if (win.nextElementSibling !== wrap) win.insertAdjacentElement('afterend', wrap);
         const ta = wrap.querySelector('#mf_theater_textarea');
-        // 只有名字对得上已存在的角色才回填，避免新建页面串到上一张卡的小剧场
+        const wta = win.querySelector('#mf_wincss_textarea');
+        // 只有名字对得上已存在的角色才回填，避免新建页面串到上一张卡的内容
         const nameEl = document.getElementById('character_name_pole');
         const typed = nameEl && nameEl.value ? String(nameEl.value).trim() : '';
         let avatar = '';
@@ -3340,11 +3721,51 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             wrap.dataset.for = avatar;
             ta.value = avatar ? theaterByAvatar(avatar) : '';
         }
+        if (wta && win.dataset.for !== avatar) {
+            win.dataset.for = avatar;
+            wta.value = avatar ? windowCssByAvatar(avatar) : '';
+        }
+        // 打字就落本地副本（不必等保存按钮，也不怕表单被重建）
+        const bindLook = (el, key) => {
+            if (!el || el.dataset.mfLook === '1') return;
+            el.dataset.mfLook = '1';
+            const flush = () => {
+                const av = editorAvatarNow();
+                lookEls[key] = el;
+                lookVal[key] = el.value;
+                lookVal.avatar = av;
+                lookVal.name = nameTyped();
+                if (av) lookSet(av, { [key]: el.value });
+                // 角色已存在（有头像文件）就先直接写一次服务器，别等保存按钮
+                if (av) {
+                    if (lookSaveTo[key + 'Push']) clearTimeout(lookSaveTo[key + 'Push']);
+                    const v = el.value;
+                    lookSaveTo[key + 'Push'] = setTimeout(() => pushLookField(key, v, av), 700);
+                }
+            };
+            el.addEventListener('input', () => {
+                const av = editorAvatarNow();
+                lookEls[key] = el;
+                lookVal[key] = el.value;
+                lookVal.avatar = av;
+                // 打字时不每次都写盘，停手 250ms 再落本地副本
+                if (lookSaveTo[key]) clearTimeout(lookSaveTo[key]);
+                lookSaveTo[key] = setTimeout(flush, 250);
+            });
+            el.addEventListener('blur', () => {
+                if (lookSaveTo[key]) { clearTimeout(lookSaveTo[key]); lookSaveTo[key] = null; }
+                flush();
+            });
+        };
+        bindLook(wta, 'wincss');
+        bindLook(ta, 'theater');
     }
 
+    // 保存「窗口美化」+「HTML开场」到角色卡扩展字段（两者一次写完，避免两次请求）
     async function saveTheater() {
         const ta = document.getElementById('mf_theater_textarea');
-        if (!ta) return;
+        const wta = document.getElementById('mf_wincss_textarea');
+        if (!ta && !wta) return;
         const nameEl = document.getElementById('character_name_pole');
         const typed = nameEl && nameEl.value ? String(nameEl.value).trim() : '';
         const resolve = () => {
@@ -3355,14 +3776,32 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             }
             return editAvatar() || '';
         };
+        const avNow = resolve();
+        // 值从哪儿取：还是同一个输入框就用框里的；框被酒馆重建过，就用刚才记下的那份
+        const pickVal = (el, key) => {
+            if (el && el === lookEls[key]) return el.value;
+            const memSame = (lookVal.avatar && lookVal.avatar === avNow)
+                || (lookVal.name && typed && lookVal.name === typed);
+            if (memSame && typeof lookVal[key] === 'string') return lookVal[key];
+            if (el && el.isConnected) return el.value;
+            const local = lookOf(avNow);
+            if (typeof local[key] === 'string') return local[key];
+            // 连框都没有（表单已被收走）：宁可保留服务器上的旧值，也不要写空
+            return avNow ? (key === 'wincss' ? windowCssByAvatar(avNow) : theaterByAvatar(avNow)) : '';
+        };
+        const theVal = pickVal(ta, 'theater');
+        const winVal = pickVal(wta, 'wincss');
         const post = async (avatar) => {
             try {
+                const ext = {};
+                ext[THEATER_KEY] = theVal || '';
+                ext[WINCSS_KEY] = winVal || '';
                 const r = await fetch('/api/characters/merge-attributes', {
                     method: 'POST',
                     headers: await wbdHeaders(),
                     body: JSON.stringify({
                         avatar,
-                        data: { extensions: { [THEATER_KEY]: ta.value || '' } },
+                        data: { extensions: ext },
                     }),
                 });
                 if (!r.ok) return false;
@@ -3373,9 +3812,12 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                     if (hit) {
                         hit.data = hit.data || {};
                         hit.data.extensions = hit.data.extensions || {};
-                        hit.data.extensions[THEATER_KEY] = ta.value || '';
+                        hit.data.extensions[THEATER_KEY] = theVal || '';
+                        hit.data.extensions[WINCSS_KEY] = winVal || '';
                     }
                 }
+                // 本地副本同步成刚写进去的这份，读的时候两边一致
+                lookSet(avatar, { theater: theVal || '', wincss: winVal || '' });
                 return true;
             } catch {
                 return false;
@@ -3387,6 +3829,31 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (avatar && await post(avatar)) return;
             await new Promise(r => setTimeout(r, 700));
         }
+    }
+
+    // 聊天页：把「窗口美化」那段 CSS 灌进当前页面（只在这个角色聊天时存在）
+    function syncWindowCss() {
+        let st = document.getElementById('mf-wincss-live');
+        // 角色卡「窗口美化」＝这个角色所有聊天窗口的默认美化。
+        // 用当前聊天的角色头像取，避免 ctx.characterId 慢半拍时串到上一个角色。
+        const ava = activeAvatarFile();
+        const css = String(windowCssByAvatar(ava) || windowCssCurrent() || '').trim();
+        const onChat = !document.body.classList.contains('mufy-welcome')
+            && !document.body.classList.contains('mufy-chats-open')
+            && !!document.querySelector('#chat .mes');
+        if (!css || !onChat) {
+            if (st) st.remove();
+            return;
+        }
+        if (!st || !st.isConnected) {
+            st = document.createElement('style');
+            st.id = 'mf-wincss-live';
+            // 必须排在「本聊天确认应用的那份」之前，否则窗口默认美化会盖掉单个聊天自己的设置
+            const chatCss = document.getElementById(CHAT_CSS_ID);
+            if (chatCss && chatCss.parentNode === document.head) document.head.insertBefore(st, chatCss);
+            else document.head.appendChild(st);
+        }
+        if (st.textContent !== css) st.textContent = css;
     }
 
     // 聊天页：把这段 HTML 摆在第一条消息（开场白）前面，不作为楼层存在
@@ -3445,6 +3912,166 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         try { setDrawerOpen(holder, false); } catch { /* 忽略 */ }
     }
 
+    /* ================= v0.9.58：最近会话即时刷新 + 聊天管理弹窗改版 ================= */
+
+    function currentChatId() {
+        try {
+            const c = stCtx();
+            return (c && c.getCurrentChatId && c.getCurrentChatId()) || '';
+        } catch { return ''; }
+    }
+
+    // 任何「增删聊天」之后都要把 20 秒缓存作废，否则列表还是老样子
+    function dropChatsCache() { chatsCacheAt = 0; }
+
+    async function refreshChatsPageNow(removeFile) {
+        dropChatsCache();
+        if (removeFile && Array.isArray(chatsCache)) {
+            chatsCache = chatsCache.filter(c => normChatFile(c.file_id || c.file_name || '') !== normChatFile(removeFile));
+            drawChatsPage(chatsCache);
+        }
+        const page = document.getElementById(CHATS_ID);
+        if (!page || !page.classList.contains('on')) return;
+        const arr = await fetchAllChats(true);
+        drawChatsPage(arr);
+    }
+
+    // 删除聊天存档：接口一成功就把它从「最近会话」里摘掉；
+    // 删的是当前正在聊的那一份，就自动退回最近会话页，并且列表里也没有它
+    let wbdFetchHooked = false;
+    function hookChatDelete() {
+        if (wbdFetchHooked) return;
+        wbdFetchHooked = true;
+        const orig = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            const promise = orig(input, init);
+            if (!/\/api\/(chats|groups)\/(delete|deletechat)/i.test(url)) return promise;
+            let body = {};
+            try { body = JSON.parse((init && init.body) || '{}'); } catch { body = {}; }
+            const target = body.chatfile || body.file_name || body.chat_name || '';
+            const wasCurrent = !!target && normChatFile(target) === normChatFile(currentChatId());
+            promise.then((res) => {
+                if (!res || !res.ok) return;
+                refreshChatsPageNow(target);
+                if (wasCurrent) {
+                    setTimeout(() => {
+                        openChatsPage();
+                        setNavActive('chats');
+                        hideTopBarBriefly(1500);
+                    }, 320);
+                }
+            }).catch(() => { });
+            return promise;
+        };
+    }
+
+    // ---- 聊天管理弹窗（聊天记录 / 备份 / 批量删除） ----
+    const CM_HEAD = '[name="selectChatPopupHeader"]';
+    function cmPopupVisible() {
+        const p = document.getElementById('shadow_select_chat_popup');
+        if (!p) return false;
+        const cs = getComputedStyle(p);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && p.offsetHeight > 0;
+    }
+    // 酒馆自己的「备份」按钮是插在搜索框前面的那颗（图标 fa-box-open），没有 id
+    function backupButton() {
+        const search = document.getElementById('select_chat_search');
+        if (!search) return null;
+        const b = search.previousElementSibling;
+        return (b && b.tagName === 'BUTTON' && b.querySelector('i.fa-box-open')) ? b : null;
+    }
+    function backupListOpen() {
+        const l = document.querySelector('.chatBackupsList');
+        return (l && l.classList.contains('open') && getComputedStyle(l).display !== 'none') ? l : null;
+    }
+    function ensureBatchBtn(after, on) {
+        let btn = document.getElementById('mf-cm-batch');
+        if (!on) { if (btn) btn.remove(); return null; }
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'mf-cm-batch';
+            btn.className = 'menu_button menu_button_icon';
+            btn.innerHTML = '<i class="fa-solid fa-trash-can"></i><span>批量删除</span>';
+            btn.addEventListener('click', (e) => { e.stopPropagation(); deleteSelectedBackups(); });
+        }
+        if (after && after.nextElementSibling !== btn) after.insertAdjacentElement('afterend', btn);
+        return btn;
+    }
+
+    async function deleteSelectedBackups() {
+        const list = backupListOpen();
+        if (!list) return;
+        const names = Array.from(list.querySelectorAll('.chatBackupsListItem'))
+            .filter(li => { const c = li.querySelector('.mf-bk-chk input'); return c && c.checked; })
+            .map(li => { const n = li.querySelector('.chatBackupsListItemName'); return n ? n.textContent.trim() : ''; })
+            .filter(Boolean);
+        if (!names.length) { toastLite('先在左边勾选要删的备份'); return; }
+        if (!window.confirm('删除选中的 ' + names.length + ' 个聊天备份？删掉就找不回来了。')) return;
+        const headers = await wbdHeaders();
+        let ok = 0;
+        for (const n of names) {
+            try {
+                const r = await fetch('/api/backups/chat/delete', { method: 'POST', headers, body: JSON.stringify({ name: n }) });
+                if (r.ok) ok++;
+            } catch { /* 单个失败不影响其它 */ }
+        }
+        // 列表是酒馆自己拉的：关一次再开一次就等于刷新
+        const bk = backupButton();
+        if (bk) {
+            bk.click();
+            setTimeout(() => { const b2 = backupButton(); if (b2) b2.click(); }, 280);
+        }
+        if (ok) toastLite('已删除 ' + ok + ' 个备份');
+    }
+
+    function toastLite(msg) {
+        try {
+            if (window.toastr) { window.toastr.info(msg); return; }
+        } catch { /* 忽略 */ }
+        console.log('[willbedark 工作台] ' + msg);
+    }
+
+    // 弹窗打开时才做：标题独占一排、按钮整体下移一排、备份展开时出批量删除和勾选框
+    function syncChatManagerChrome() {
+        if (!cmPopupVisible()) {
+            ensureBatchBtn(null, false);
+            return;
+        }
+        const head = document.querySelector(CM_HEAD);
+        if (head) {
+            head.classList.add('mf-cm-2row');
+            if (!document.getElementById('mf-cm-break')) {
+                const brk = document.createElement('div');
+                brk.id = 'mf-cm-break';
+                head.appendChild(brk);
+            }
+        }
+        // 新聊天：酒馆写完存档后把最近会话列表刷一遍
+        const nb = document.getElementById('newChatFromManageScreenButton');
+        if (nb && nb.dataset.mfBound !== '1') {
+            nb.dataset.mfBound = '1';
+            nb.addEventListener('click', () => {
+                dropChatsCache();
+                setTimeout(() => { dropChatsCache(); refreshChatsPageNow(); }, 700);
+                setTimeout(() => { refreshChatsPageNow(); }, 1800);
+            });
+        }
+        const bk = backupButton();
+        if (bk) bk.id = 'mf-cm-backup';
+        const list = backupListOpen();
+        ensureBatchBtn(bk, !!list);
+        if (!list) return;
+        Array.from(list.querySelectorAll('.chatBackupsListItem')).forEach((li) => {
+            if (li.dataset.mfChk === '1') return;
+            li.dataset.mfChk = '1';
+            const lab = document.createElement('label');
+            lab.className = 'mf-bk-chk';
+            lab.innerHTML = '<input type="checkbox">';
+            li.insertBefore(lab, li.firstChild);
+        });
+    }
+
     function boot() {
         // 万一上次被打断停在遮罩态，进页先解除，绝不让角色面板整块消失
         document.body.classList.remove('mf-creating');
@@ -3462,7 +4089,9 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         // v0.9.9：面板里第二排的三个勾选撤掉了，这三项固定开启
         state.skin = true;
         state.layout = true;
+        state.side = true;
         state.msgActions = true;
+        state.tempBubble = true;
         save();
         buildFab();
         buildSettings();
@@ -3545,6 +4174,18 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         setInterval(syncModalState, 400);
         // 生成中：停止键顶上发送键的位置
         setInterval(syncStopOverlay, 250);
+        // 聊天列表的增删要即时反映到「最近会话」上
+        hookChatDelete();
+        document.addEventListener('click', (e) => {
+            const t = e.target;
+            if (!t || typeof t.closest !== 'function') return;
+            if (!t.closest('#option_start_new_chat')) return;
+            dropChatsCache();
+            setTimeout(() => { dropChatsCache(); refreshChatsPageNow(); }, 700);
+            setTimeout(() => { refreshChatsPageNow(); }, 1800);
+        }, true);
+        // 聊天管理弹窗：两排布局 + 备份批量删除
+        setInterval(syncChatManagerChrome, 600);
         // 聊天页背景：换角色 / 进出聊天页要立刻跟上
         setInterval(syncChatBg, 1200);
         // 聊天消息里的 HTML 要真的渲染出来，而不是显示成源码
@@ -3556,9 +4197,11 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             new MutationObserver(() => paintChatHtml())
                 .observe(wbdChat, { childList: true, subtree: true });
         }
-        // 小剧场：编辑页挂字段、聊天页挂在开场白上方
+        // HTML开场：编辑页挂字段、聊天页挂在开场白上方；窗口美化：聊天页实时生效
         renderTheaterInChat();
+        syncWindowCss();
         setInterval(renderTheaterInChat, 800);
+        setInterval(syncWindowCss, 800);
         setInterval(ensureTheaterField, 600);
         // 换了聊天 / 换了角色，就把那一份自己的预览面板状态取出来
         setInterval(syncScope, 700);
@@ -3576,7 +4219,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     /* ================= 数据同步：导出当前本地数据 / 导入合并至本地数据 ================= */
-    // 只走酒馆自带 HTTP 接口，因此导出的是「角色卡（含小剧场）、聊天记录、世界书、背景图」。
+    // 只走酒馆自带 HTTP 接口，因此导出的是「角色卡（含 HTML开场 / 窗口美化）、聊天记录、世界书、背景图」。
     // 导入一律只增不改：同名角色保留本地那份，同名聊天/世界书/背景自动加「(同步 时间)」后缀。
 
     const SYNC_CRC = (() => {

@@ -2707,10 +2707,9 @@ body.mf-dock-open #form_create { transition: padding-bottom .15s ease; }
 
 /* ===== v0.9.18 ===== */
 
-/* 1) 点＋时整块右面板先不画，等创建表单出来再一次性显示，杜绝角色列表闪一下 */
-body.mf-creating #right-nav-panel > * {
-    opacity: 0 !important;
-}
+/* 1) 点＋时只压住角色列表本身（见上方 visibility 规则），
+      不再把 #right-nav-panel 的所有子元素 opacity:0——那会让整块面板空白一阵，
+      手机上看起来就是「点了半天没反应」 */
 
 /* 2) 实时预览：钉在创建/编辑表单的最下面，随页面滚动但始终贴在底部可见 */
 #mf-create-preview {
@@ -2791,15 +2790,9 @@ body.mufy-skin .mf-create-preview .mf-inline-frame {
     background: #0b0b12;
 }
 
-/* 2) 进创建页时连列表容器一起藏，别闪角色列表 */
+/* 2) 进创建页只藏「角色列表」本身：编辑表单该出现就立刻出现，
+      绝不再把整个右侧面板压成不可见去等表单（那会让检测函数永远等不到，白卡 2.5 秒） */
 body.mf-creating #rm_characters_block {
-    visibility: hidden !important;
-}
-
-/* 3) 创建过渡：整块右侧面板先别显示，等编辑表单真的出来 */
-body.mf-creating #right-nav-panel,
-body.mf-creating #rm_characters_block,
-body.mf-creating #rm_ch_create_block {
     visibility: hidden !important;
 }
 
@@ -2855,17 +2848,11 @@ body.mf-dock-open #mf-create-preview.mf-cp-dock { display: block !important; }
 /* 2) 生成中的「停止」键：盖在发送键的位置上，外观跟发送键一致 */
 body.mufy-mobile #mes_stop { color: #fff !important; }
 
-/* ================= v0.9.21 补充：进创建页不再闪列表 ================= */
+/* ================= v0.9.54：进创建页不再整面板遮挡 ================= */
 
-/* 点＋的瞬间把整个右面板藏起来，等编辑表单真正就绪再一次性画出来，
-   中间不会再有「角色列表 → 收藏角色以… → 编辑页」的三段闪 */
-body.mf-creating #right-nav-panel,
-body.mf-creating #right-nav-panel > * {
-    visibility: hidden !important;
-    opacity: 1 !important;
-    transition: none !important;
-}
-body.mf-creating { background: #0b0b12 !important; }
+/* 以前点＋会先把 #right-nav-panel 整体 visibility:hidden，等表单出现再放开；
+   而判断「表单出现」的函数又依赖可见性，于是互相等待，只能撞 2.5 秒硬上限，
+   手机上就是点完加号先卡一大下。现在只藏列表，#rm_characters_block 已在上方规则里处理。 */
 
 /* 这排「列表按钮 / 收藏角色以…热切换区」在角色列表、创建页、编辑页一律不出现 */
 #CharListButtonAndHotSwaps,
@@ -2917,6 +2904,19 @@ body.mufy-mobile #send_textarea {
 #mf-theater-wrap {
     margin-top: 12px;
     width: 100%;
+}
+#mf-wincss-wrap {
+    margin-top: 12px;
+    width: 100%;
+}
+#mf-wincss-wrap .title_restorable { margin: 0 0 4px; padding: 0; }
+#mf_wincss_textarea {
+    width: 100%;
+    min-height: 140px;
+    box-sizing: border-box;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
 }
 #mf-theater-wrap .title_restorable { margin: 0 0 4px; padding: 0; }
 #mf_theater_textarea {
@@ -3295,4 +3295,302 @@ body.mufy-mobile #mufy-mtop .mf-mt-btn[data-mt="immersive"].on {
     color: #cbbcff;
     border-color: rgba(124, 92, 255, .5);
     background: rgba(124, 92, 255, .22);
+}
+
+/* ================= v0.9.55 ================= */
+
+/* 1) 主页面整屏磨砂：酒馆自带的模糊只盖 #sheld，屏幕最顶上会漏一条清晰的背景，
+      这里自己铺一层从最顶到最底的玻璃，整页一个质感，顶部不再有分界线 */
+#mf-home-frost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 29;
+    display: none;
+    pointer-events: none;
+    background: var(--SmartThemeBlurTintColor, rgba(13, 13, 19, .9));
+    -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
+    backdrop-filter: blur(10px) saturate(120%) !important;
+}
+body.mufy-welcome #mf-home-frost { display: block; }
+/* 主页面里酒馆自己那层底和模糊让出来，避免和上层玻璃叠出一条看得见的分界 */
+body.mufy-welcome #sheld,
+body.mufy-welcome #chat,
+body.mufy-welcome #form_sheld,
+body.mufy-welcome #send_form {
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
+/* 2) API 连接页：返回键跟标题同一行，贴在标题文字左边 */
+body.mufy-skin .mf-api-title {
+    display: flex !important;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.mf-api-title .mf-api-back {
+    margin: 0 6px 0 0;
+    flex: 0 0 auto;
+}
+
+/* 3) 消息页：只画最近 80 条时给个说明，别让人以为丢了存档 */
+.mf-chats-more {
+    text-align: center;
+    color: #8b8b96;
+    font-size: 12px;
+    padding: 10px 0 20px;
+}
+
+/* ================= v0.9.56 ================= */
+
+/* 1) 「对话补全预设 / 高级格式化设置 / 用户设置」：左上角单独一排返回键 */
+body.mufy-skin .mf-pageback {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 4px 10px;
+    margin: 0 0 6px;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    background: linear-gradient(180deg, rgba(14, 14, 20, .96) 60%, rgba(14, 14, 20, 0));
+}
+body.mufy-skin .mf-pageback .mf-pb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px 0 10px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    background: rgba(255, 255, 255, .06);
+    color: #eaeaf2;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background .15s, border-color .15s, color .15s;
+}
+body.mufy-skin .mf-pageback .mf-pb-btn i {
+    font-size: 11px;
+    opacity: .85;
+}
+body.mufy-skin .mf-pageback .mf-pb-btn:hover {
+    background: rgba(124, 92, 255, .16);
+    border-color: rgba(124, 92, 255, .45);
+    color: #fff;
+}
+body.mufy-skin .mf-pageback .mf-pb-btn:active {
+    background: rgba(124, 92, 255, .28);
+}
+
+/* 2) 切页那一下的遮罩：别让旧界面的角色导航栏 / 角色列表闪出来 */
+body.mf-no-mtop #mufy-mtop {
+    display: none !important;
+}
+body.mf-veil-right #right-nav-panel,
+body.mf-veil-right #rm_characters_block {
+    visibility: hidden !important;
+}
+
+/* 3) 聊天输入框左下角那颗按钮展开的那一列（作者注释 … 续写）：统一白色，不要紫底紫字 */
+body.mufy-skin #extensionsMenu,
+body.mufy-mobile #extensionsMenu {
+    background: rgba(18, 18, 26, .97) !important;
+    border: 1px solid rgba(255, 255, 255, .08) !important;
+}
+body.mufy-skin #extensionsMenu *,
+body.mufy-mobile #extensionsMenu * {
+    color: #fff !important;
+    background-image: none !important;
+    border-color: transparent !important;
+    text-shadow: none !important;
+}
+body.mufy-skin #extensionsMenu .extension_container,
+body.mufy-skin #extensionsMenu .list-group-item,
+body.mufy-mobile #extensionsMenu .extension_container,
+body.mufy-mobile #extensionsMenu .list-group-item {
+    background-color: transparent !important;
+    border-radius: 8px;
+}
+body.mufy-skin #extensionsMenu .extension_container:hover,
+body.mufy-skin #extensionsMenu .list-group-item:hover,
+body.mufy-mobile #extensionsMenu .extension_container:hover,
+body.mufy-mobile #extensionsMenu .list-group-item:hover {
+    background-color: rgba(255, 255, 255, .10) !important;
+}
+body.mufy-skin #extensionsMenu .extension_container:active,
+body.mufy-skin #extensionsMenu .list-group-item:active,
+body.mufy-mobile #extensionsMenu .extension_container:active,
+body.mufy-mobile #extensionsMenu .list-group-item:active {
+    background-color: rgba(255, 255, 255, .18) !important;
+}
+/* 被点开/启用态也保持白色，不要变成实心紫 */
+body.mufy-skin #extensionsMenu .extension_container.toggleEnabled,
+body.mufy-mobile #extensionsMenu .extension_container.toggleEnabled {
+    background-color: rgba(255, 255, 255, .10) !important;
+    border-color: rgba(255, 255, 255, .18) !important;
+}
+/* 返回栏在任何 drawer 里都独占一整排（父级是 flex 也不会挤到标题旁边） */
+body.mufy-skin .mf-pageback {
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 100%;
+    box-sizing: border-box;
+    flex-direction: row;
+    justify-content: flex-start;
+}
+/* ================= v0.9.57 ================= */
+
+/* 切页帘子：点底部导航/聊天返回的那一下先把旧界面整块盖住，
+   新页面在帘子后面画好再淡出，避免旧页面的东西「延迟消失」或者闪一下 */
+#mf-switch-veil {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    background: #0b0b12;
+    z-index: 9000;
+    display: none;
+    opacity: 0;
+    pointer-events: auto;
+}
+
+/* 离开编辑/列表页时，把整个抽屉（不只是面板内的列表）一起藏住，
+   否则抽屉的壳和它自己的关闭动画会留在新页面上「慢慢消失」 */
+body.mf-veil-right .drawer,
+body.mf-veil-right #right-nav-panel,
+body.mf-veil-right #rm_characters_block {
+    visibility: hidden !important;
+}
+/* ================= v0.9.58 ================= */
+
+/* 1) 离开编辑/创建页时，编辑弹层（#character_popup，z 4001）也要一起藏住：
+   它比主页的磨砂层高，不藏就会被看到「角色描述 / 创作者的注释」慢慢消失 */
+body.mf-veil-right #character_popup {
+    visibility: hidden !important;
+}
+
+/* 2) 最近会话页放到编辑弹层之上，任何时候都不会被它压住 */
+#mufy-chats {
+    z-index: 4100 !important;
+}
+/* 会话页开着的时候，聊天页的角色导航栏一律不显示（不是延时隐藏，是直接没有） */
+body.mufy-chats-open #mufy-mtop {
+    display: none !important;
+}
+
+/* 3) 聊天管理弹窗：标题独占一排，新聊天/导入聊天/备份/搜索整体下移一排 */
+[name="selectChatPopupHeader"].mf-cm-2row {
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    row-gap: 8px !important;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #select_chat_import {
+    order: 0;
+    flex: 0 0 0;
+    width: 0;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #selectChatPopupHeaderText {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #select_chat_cross {
+    order: 2;
+    flex: 0 0 auto;
+}
+#mf-cm-break {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #newChatFromManageScreenButton {
+    order: 4;
+    flex: 0 0 auto;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #chat_import_button {
+    order: 5;
+    flex: 0 0 auto;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #mf-cm-backup {
+    order: 6;
+    flex: 0 0 auto;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #mf-cm-batch {
+    order: 7;
+    flex: 0 0 auto;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #select_chat_search {
+    order: 8;
+    flex: 1 1 120px;
+    min-width: 110px;
+}
+/* 第二排四个按钮缩小一点，手机上才排得下 */
+[name="selectChatPopupHeader"].mf-cm-2row #newChatFromManageScreenButton,
+[name="selectChatPopupHeader"].mf-cm-2row #chat_import_button,
+[name="selectChatPopupHeader"].mf-cm-2row #mf-cm-backup,
+[name="selectChatPopupHeader"].mf-cm-2row #mf-cm-batch {
+    padding: 4px 8px !important;
+    margin: 0 !important;
+    font-size: 12px !important;
+    line-height: 1.6 !important;
+    white-space: nowrap;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #mf-cm-batch {
+    border: 1px solid rgba(255, 120, 120, .55) !important;
+    color: #ffb3b3 !important;
+}
+[name="selectChatPopupHeader"].mf-cm-2row #mf-cm-batch:hover {
+    background: rgba(255, 100, 100, .16) !important;
+}
+
+/* 4) 备份列表：每项左边一个白色勾选框，可批量删 */
+.chatBackupsListItem {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+.mf-bk-chk {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    padding: 0 2px 0 4px;
+    cursor: pointer;
+}
+.mf-bk-chk input {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border-radius: 4px;
+    background: #fff;
+    border: 1px solid #fff;
+    position: relative;
+    cursor: pointer;
+}
+.mf-bk-chk input:checked::after {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 1px;
+    width: 5px;
+    height: 10px;
+    border-right: 2px solid #131320;
+    border-bottom: 2px solid #131320;
+    transform: rotate(45deg);
 }
