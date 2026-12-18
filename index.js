@@ -60,7 +60,7 @@
         } catch { /* 忽略 */ }
     })();
 
-    const BUILD_TAG = '0.9.58';
+    const BUILD_TAG = '0.9.60';
     try {
         if (localStorage.getItem('wbd_build') !== BUILD_TAG) {
             localStorage.setItem('wbd_build', BUILD_TAG);
@@ -2727,6 +2727,18 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             document.querySelectorAll('#chat .mes.mfy-btn-open').forEach(m => m.classList.remove('mfy-btn-open'));
             mes.classList.toggle('mfy-btn-open', willOpen);
         }, true);
+
+        // 点三个点里的「续写」= 点原生续写键
+        document.addEventListener('click', (e) => {
+            const t = e.target;
+            if (!t || typeof t.closest !== 'function') return;
+            const btn = t.closest('#chat .mfy-continue');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const native = document.getElementById('mes_continue');
+            if (native) native.click();
+        }, true);
     }
 
     /* ---------- 扩展程序页：英文文案汉化（只改文字，不改结构/排版） ---------- */
@@ -3509,10 +3521,15 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
 
     // 生成回复时：把酒馆原生「停止」按钮盖在发送键的位置；不在生成时它完全不存在
     let wbdStopRect = null;
+    const STOP_PROPS = ['position', 'left', 'top', 'width', 'height', 'min-width', 'min-height',
+        'max-width', 'max-height', 'box-sizing', 'line-height', 'margin', 'padding',
+        'border-radius', 'z-index'];
+    function setStopProp(stop, prop, val) {
+        if (val === '') stop.style.removeProperty(prop);
+        else stop.style.setProperty(prop, val, 'important');
+    }
     function resetStopOverlay(stop) {
-        stop.style.position = ''; stop.style.left = ''; stop.style.top = '';
-        stop.style.width = ''; stop.style.height = ''; stop.style.margin = '';
-        stop.style.padding = ''; stop.style.borderRadius = ''; stop.style.zIndex = '';
+        STOP_PROPS.forEach((p) => stop.style.removeProperty(p));
     }
     // 聊天区的消息也要能跑 HTML：把卡片里那段 HTML 直接当页面渲染，而不是当文字show出来
     function rerunScripts(root) {
@@ -3549,24 +3566,51 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         const send = document.getElementById('send_but');
         const stop = document.getElementById('mes_stop');
         if (!send || !stop) return;
+        // 发送键始终占着位置（生成时只是 visibility:hidden），所以任何时候都能量到它的矩形
         const sr = send.getBoundingClientRect();
-        const sendVisible = send.offsetParent !== null && sr.width > 4
-            && getComputedStyle(send).display !== 'none';
-        if (sendVisible) wbdStopRect = { left: sr.left, top: sr.top, width: sr.width, height: sr.height };
-        // 只有「发送键消失 + 停止键出现」= 正在生成，这时才让停止键顶到发送键的位置
-        const stopVisible = stop.offsetParent !== null
-            && getComputedStyle(stop).display !== 'none'
-            && stop.getBoundingClientRect().width > 4;
-        if (stopVisible && !sendVisible && wbdStopRect) {
+        if (sr.width > 4 && sr.height > 4) {
+            wbdStopRect = { left: sr.left, top: sr.top, width: sr.width, height: sr.height };
+        }
+        // 酒馆自己在「开始生成」时给 #mes_stop 写 inline display:flex，
+        // 「生成结束」时写 inline display:none —— 只看 inline 值，才不会被我们自己的样式表骗到。
+        const inline = stop.style.display || '';
+        const generating = inline !== '' && inline !== 'none';
+        document.body.classList.toggle('mf-generating', generating);
+        if (generating && wbdStopRect) {
             const r = wbdStopRect;
-            Object.assign(stop.style, {
+            const props = {
                 position: 'fixed', left: `${r.left}px`, top: `${r.top}px`,
                 width: `${r.width}px`, height: `${r.height}px`,
-                margin: '0', padding: '0', borderRadius: '50%', zIndex: '61',
-            });
+                'min-width': '0', 'min-height': '0', 'max-width': 'none', 'max-height': 'none',
+                'box-sizing': 'border-box', 'line-height': '1',
+                margin: '0', padding: '0', 'border-radius': '50%', 'z-index': '61',
+            };
+            Object.keys(props).forEach((k) => setStopProp(stop, k, props[k]));
         } else {
             resetStopOverlay(stop);
         }
+    }
+
+    /* ---------- 「续写」搬进消息气泡的三个点里 ---------- */
+    // 原生的 #mes_continue 按钮在发送栏里，被 v0.9.59 的发送栏白名单藏起来了；
+    // 这里在最后一条 AI 消息上补一个同功能按钮，点它就等于点原生那个（隐藏元素照样能触发 click）。
+    function injectContinueBtn() {
+        const list = document.querySelectorAll('#chat .mes');
+        if (!list.length) return;
+        let lastAi = null;
+        list.forEach((m) => { if (m.getAttribute('is_user') !== 'true') lastAi = m; });
+        if (!lastAi) return;
+        const host = lastAi.querySelector('.mes_buttons');
+        if (!host) return;
+        // 已经挂在最后一条 AI 消息上了就不用再动，避免每条消息频繁重建导致闪
+        if (host.querySelector('.mfy-continue')
+            && document.querySelectorAll('#chat .mfy-continue').length === 1) return;
+        document.querySelectorAll('#chat .mfy-continue').forEach((n) => n.remove());
+        const b = document.createElement('div');
+        b.className = 'mes_button mfy-continue';
+        b.title = '续写上一条消息';
+        b.innerHTML = '<i class="fa-solid fa-arrow-right"></i>';
+        host.appendChild(b);
     }
 
     /* ---------- HTML开场 / 窗口美化：都存在角色卡 data.extensions 里，只给人看，不进提示词、不占楼层 ---------- */
@@ -4215,6 +4259,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (!state.msgActions) return;
             if (document.querySelectorAll('#chat .mes').length !== document.querySelectorAll('#chat .mfy-ball').length) addBalls();
         }, 2000);
+        setInterval(injectContinueBtn, 1200);
         console.log('[willbedark 工作台] 已加载');
     }
 

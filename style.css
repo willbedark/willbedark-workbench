@@ -2023,7 +2023,7 @@ body.mufy-mobile #send_form:focus-within {
     box-shadow: none !important;
 }
 body.mufy-mobile #leftSendForm > div,
-body.mufy-mobile #rightSendForm > div {
+body.mufy-mobile #rightSendForm > div:not(#mes_stop):not(.stscript_btn) {
     width: 28px !important;
     height: 28px !important;
     font-size: 12px !important;
@@ -3593,4 +3593,133 @@ body.mufy-chats-open #mufy-mtop {
     border-right: 2px solid #131320;
     border-bottom: 2px solid #131320;
     transform: rotate(45deg);
+}
+
+/* ===== v0.9.59：发送栏精简 + 终止键与发送键互斥 + 续写进三个点 ===== */
+
+/* 1) 发送栏白名单：左边只留 ☰ 和 ✨，右边只留 发送键 / 终止键。
+      STscript 三个脚本键(#stscript_continue/pause/stop)、AI 代写(#mes_impersonate)、
+      续写(#mes_continue，已搬进消息的三个点) 以及任何注入到栏里的生图/画笔按钮，全部不显示。 */
+body.mufy-mobile #leftSendForm > *:not(#options_button):not(#extensionsMenuButton) {
+    display: none !important;
+}
+body.mufy-mobile #rightSendForm > *:not(#send_but):not(#mes_stop) {
+    display: none !important;
+}
+
+/* 2) 终止键：平时不存在；只有酒馆自己把 #mes_stop 的 display 打开(=正在回复/思考)时才出现 */
+body.mufy-mobile #rightSendForm #mes_stop {
+    display: none !important;
+}
+body.mufy-mobile.mf-generating #rightSendForm #mes_stop {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+/* 3) 互斥：终止键出现时发送键隐藏且不可点（visibility 保留占位，布局不跳） */
+body.mufy-mobile.mf-generating #send_but {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+/* 4) 续写按钮：塞进消息的三个点里，和原生消息按钮同一套外观 */
+#chat .mes_button.mfy-continue {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+#chat .mes_button.mfy-continue:hover {
+    opacity: 1;
+}
+
+/* ===== v0.9.60：发送栏三段式排布（☰ 贴左 / ✨ 紧跟 / 输入栏吃满中间 / 发送键贴右） ===== */
+body.mufy-mobile #send_form {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    column-gap: 0 !important;
+}
+body.mufy-mobile #nonQRFormItems {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    justify-content: flex-start !important;
+    column-gap: 0 !important;
+}
+body.mufy-mobile #leftSendForm {
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    justify-content: flex-start !important;
+}
+body.mufy-mobile #leftSendForm > div {
+    margin: 0 !important;
+}
+/* 魔棒紧跟横线右边，只留一点点间距 */
+body.mufy-mobile #leftSendForm > div + div {
+    margin-left: 4px !important;
+}
+/* 输入框吃满中间剩下的空间 */
+body.mufy-mobile #send_textarea {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 0 6px !important;
+}
+/* 发送键/终止键贴到气泡最右边 */
+body.mufy-mobile #rightSendForm {
+    flex: 0 0 auto !important;
+    margin: 0 0 0 auto !important;
+    padding: 0 !important;
+}
+body.mufy-mobile #rightSendForm > div {
+    margin: 0 !important;
+}
+
+/* v0.9.60 修正：nonQRFormItems 按容器宽度收，别被 textarea 的固有宽度顶出去 */
+body.mufy-mobile #send_form {
+    box-sizing: border-box !important;
+}
+body.mufy-mobile #nonQRFormItems {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+}
+body.mufy-mobile #send_textarea {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+}
+
+/* v0.9.60 定稿：nonQRFormItems 用 flex-basis 0 + grow 吃满整条横幅 */
+body.mufy-mobile #send_form {
+    justify-content: flex-start !important;
+}
+body.mufy-mobile #nonQRFormItems {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+}
+
+/* v0.9.60 关键：空的 #qr--bar 会吃掉整行宽度，必须先脱离这一行 */
+body.mufy-mobile #send_form {
+    flex-wrap: wrap !important;
+}
+body.mufy-mobile #send_form > #qr--bar {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+}
+body.mufy-mobile #send_form > #qr--bar:empty {
+    display: none !important;
+}
+body.mufy-mobile #send_form > #nonQRFormItems {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
 }
