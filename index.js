@@ -11,6 +11,7 @@
     const PANEL_ID = 'mufy-preview-panel';
     const FAB_ID = 'mufy-fab';
     const CHAT_CSS_ID = 'mufy-live-chat-css';
+    const APPLY_CSS_KEY = 'mufy_chat_applied_css_v1'; // 每个聊天窗口各自「确认应用」过的美化
     const DEBOUNCE = 120;
 
     const FIELDS = [
@@ -29,14 +30,15 @@
         try { return JSON.parse(raw) || {}; } catch { return {}; }
     }
 
-    // 换构建就清一次旧设置（本次是全新安装，之前的脏数据一律丢掉）
-    const BUILD_TAG = '0.9.38';
+    // 0.9.39 起：换版本不再清空用户设置。
+    // 以前每升一版就 removeItem(LS_KEY)，勾好的开关会被打回默认，看着就像「装了新版没生效」。
+    const BUILD_TAG = '0.9.50';
     try {
         if (localStorage.getItem('mufy_wb_build') !== BUILD_TAG) {
-            localStorage.removeItem(LS_KEY);
             localStorage.setItem('mufy_wb_build', BUILD_TAG);
         }
     } catch { /* 无痕模式忽略 */ }
+
 
     const state = Object.assign({
         userCss: '',
@@ -58,6 +60,7 @@
     }, safeParse(localStorage.getItem(LS_KEY)));
 
     if (!state.scope || typeof state.scope !== 'object') state.scope = {};
+    if (state.mode !== 'chat') state.mode = 'chat'; // 老存档里残留的 HTML 模式一律回聊天界面
 
     let scopeKey = null;
 
@@ -77,7 +80,7 @@
         const v = Object.assign({ open: state.open, rect: null, mode: 'chat', theme: state.theme, userCss: '' }, s || {});
         state.open = !!v.open;
         state.rect = v.rect || null;
-        state.mode = v.mode === 'raw' ? 'raw' : 'chat';
+        state.mode = 'chat'; // 对话/HTML 切换键已删除，模式固定为聊天界面
         state.theme = v.theme === 'light' ? 'light' : 'dark';
         state.userCss = v.userCss || '';
     }
@@ -152,9 +155,39 @@
         return normalizeDoc(String(text == null ? '' : text));
     }
 
+    // 消息里常常是「HTML 片段 + 普通段落」混排：直接 innerHTML 塞进去，
+    // 浏览器会把文本里的换行全当空格吃掉，于是整段挤成一坨。
+    // 这里只处理文本节点：换行 -> <br>，标签结构和 <pre>/<code>/<style> 一律不动。
+    function breakify(html) {
+        const src = String(html == null ? '' : html);
+        if (src.indexOf('\n') === -1) return src;
+        const host = document.createElement('template');
+        host.innerHTML = src;
+        const walker = document.createTreeWalker(host.content, NodeFilter.SHOW_TEXT, null);
+        const targets = [];
+        let n = walker.nextNode();
+        while (n) {
+            const v = n.nodeValue || '';
+            if (v.indexOf('\n') !== -1 && /\S/.test(v)) {
+                const p = n.parentElement;
+                if (!(p && p.closest('pre,code,script,style,textarea'))) targets.push(n);
+            }
+            n = walker.nextNode();
+        }
+        targets.forEach((node) => {
+            const frag = document.createDocumentFragment();
+            node.nodeValue.split(/\r?\n/).forEach((line, i) => {
+                if (i) frag.appendChild(document.createElement('br'));
+                if (line) frag.appendChild(document.createTextNode(line));
+            });
+            node.replaceWith(frag);
+        });
+        return host.innerHTML;
+    }
+
     function richText(text) {
         const t = prep(text);
-        return hasHtml(t) ? t : esc(t).replace(/\r?\n/g, '<br>');
+        return hasHtml(t) ? breakify(t) : esc(t).replace(/\r?\n/g, '<br>');
     }
 
     function extractCss(text) {
@@ -378,6 +411,11 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
 
     // 创建/编辑角色页里、开场白正下方那块内嵌预览：按「聊天界面」渲染
     let inlineSig = '';
+    // 把 iframe 里的文档清空：里面的 <audio> 会跟着一起销毁，音乐立刻停
+    function unloadFrame(frame) {
+        if (!frame) return;
+        try { frame.srcdoc = '<!DOCTYPE html><html><body></body></html>'; } catch { /* 忽略 */ }
+    }
     function renderInline(force) {
         const frame = document.getElementById('mf-inline-frame');
         if (!frame || !frame.contentDocument) return;
@@ -390,27 +428,130 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         state.mode = keepMode;
     }
 
+    // 收起面板时会清空 iframe（为了停掉里面的音乐），重开时必须把骨架灌回去再画
+    function seedPanelFrame(frame) {
+        if (!frame) return;
+        try { frame.srcdoc = BASE_HTML; } catch { /* 忽略 */ }
+    }
+    function paintStatus(el, frame, char) {
+        const status = el.querySelector('.mf-status');
+        if (!status) return;
+        const cssLen = (frame && frame.contentDocument && frame.contentDocument.getElementById('mf-card-css')?.textContent || '').trim().length;
+        status.textContent = (state.mode === 'raw' ? 'HTML' : '对话') + ' · CSS ' + cssLen + ' 字符 · ' + char;
+    }
     function render() {
         const el = document.getElementById(PANEL_ID);
         if (!el) return;
         const frame = el.querySelector('.mf-frame');
         const char = readName();
         const user = ctx()?.name1 || 'User';
-        if (paintFrame(frame, char, user, true)) {
-            const status = el.querySelector('.mf-status');
-            if (status) {
-                const cssLen = (frame.contentDocument?.getElementById('mf-card-css')?.textContent || '').trim().length;
-                status.textContent = `${state.mode === 'raw' ? 'HTML' : '对话'} · CSS ${cssLen} 字符 · ${char}`;
+        if (!paintFrame(frame, char, user, true)) {
+            // 骨架不在（上次收起被清空过）：重新灌入，等 load 之后再补画一次
+            seedPanelFrame(frame);
+            if (frame && !frame.dataset.mfSeeding) {
+                frame.dataset.mfSeeding = '1';
+                frame.addEventListener('load', function () {
+                    frame.dataset.mfSeeding = '';
+                    const f = el.querySelector('.mf-frame') || frame;
+                    const c2 = readName();
+                    paintFrame(f, c2, ctx()?.name1 || 'User', true);
+                    paintStatus(el, f, c2);
+                }, { once: true });
             }
+            return;
         }
+        paintStatus(el, frame, char);
         renderInline();
     }
 
+    // ---- 每个聊天窗口各自一份「已应用」美化 ----
+    function appliedAll() {
+        const m = safeParse(localStorage.getItem(APPLY_CSS_KEY) || '{}');
+        return (m && typeof m === 'object') ? m : {};
+    }
+    function appliedOf(k) {
+        const v = appliedAll()[k];
+        return v && typeof v.css === 'string' && v.css.trim() ? v : null;
+    }
+    function setAppliedOf(k, css, scoped) {
+        const m = appliedAll();
+        if (!css || !css.trim()) delete m[k];
+        else m[k] = { css: css, scope: !!scoped };
+        try { localStorage.setItem(APPLY_CSS_KEY, JSON.stringify(m)); } catch { /* 忽略 */ }
+    }
+    function syncApplyBtn() {
+        const el = document.getElementById(PANEL_ID);
+        if (!el) return;
+        const btn = el.querySelector('[data-act="apply"]');
+        if (!btn) return;
+        const applied = appliedOf(chatKey());
+        const cur = (state.userCss || '').trim();
+        if (applied && applied.css.trim() === cur && cur) {
+            btn.textContent = '✓ 已应用（点此撤销）';
+            btn.classList.add('mf-applied');
+        } else {
+            btn.textContent = applied ? '覆盖应用到本聊天' : '确认应用';
+            btn.classList.remove('mf-applied');
+        }
+    }
+
+    /* ---------- 沉浸模式：按聊天独立开关，头像去掉、气泡居中 ---------- */
+    const IMMERSIVE_KEY = 'mufy_chat_immersive_v1';
+    let immersiveMap = {};
+    try { immersiveMap = JSON.parse(localStorage.getItem(IMMERSIVE_KEY) || '{}') || {}; } catch (e) { immersiveMap = {}; }
+
+    function immersiveOn() { return !!immersiveMap[chatKey()]; }
+
+    // 注意：这段 CSS 永远排在「用户在实时预览里实装的那份」前面，
+    // 所以只要用户自己写了同名规则，用户的就会盖掉这里，优先级更高。
+    function immersiveCss() {
+        if (!immersiveOn()) return '';
+        return [
+            '/* immersive mode */',
+            '.mes .mesAvatarWrapper .avatar { display: none !important; }',
+            '.mes .mesAvatarWrapper .mes_timer,',
+            '.mes .mesAvatarWrapper .tokenCounterDisplay { display: none !important; }',
+            '.mes .mes_block { width: 100% !important; }',
+            '.mes .mes_text { max-width: 88% !important; margin-left: auto !important; margin-right: auto !important; }',
+            '.mes .ch_name { justify-content: center !important; }',
+            '.mes .mesIDDisplay { position: static !important; float: none !important; margin-left: 6px !important; font-size: 11px !important; color: rgba(255, 255, 255, .42) !important; }'
+        ].join('\n');
+    }
+
+    function syncImmersiveBtn() {
+        const bar = document.getElementById(MOBILE_ID);
+        const btn = bar && bar.querySelector('[data-mt="immersive"]');
+        if (btn) btn.classList.toggle('on', immersiveOn());
+    }
+
+    function setImmersive(on) {
+        const k = chatKey();
+        if (on) immersiveMap[k] = 1; else delete immersiveMap[k];
+        try { localStorage.setItem(IMMERSIVE_KEY, JSON.stringify(immersiveMap)); } catch (e) {}
+        syncImmersiveBtn();
+        syncChatCss();
+    }
+
+    function toggleImmersive() { setImmersive(!immersiveOn()); }
+
     function syncChatCss() {
+        arrangeMsgMeta();
         let styleEl = document.getElementById(CHAT_CSS_ID);
-        const body = [pickedCss(), state.userCss].filter(Boolean).join('\n');
-        if (!state.applyToChat || !body.trim()) {
+        // 本聊天自己那份「确认应用」的 CSS；实时草稿（勾了套到聊天界面）优先显示
+        const applied = appliedOf(chatKey());
+        let src = '';
+        let scoped = state.scopeCss;
+        if (state.applyToChat && (state.userCss || '').trim()) {
+            src = state.userCss;
+        } else if (applied) {
+            src = applied.css;
+            scoped = applied.scope;
+        }
+        const body = [immersiveCss(), pickedCss(), src].filter(Boolean).join('\n');
+        if (!body.trim()) {
             if (styleEl) styleEl.remove();
+            syncApplyBtn();
+            syncImmersiveBtn();
             return;
         }
         if (!styleEl) {
@@ -418,7 +559,40 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
             styleEl.id = CHAT_CSS_ID;
             document.head.appendChild(styleEl);
         }
-        styleEl.textContent = state.scopeCss ? `@scope (#chat) {\n${body}\n}` : body;
+        const next = scoped ? `@scope (#chat) {\n${body}\n}` : body;
+        if (styleEl.textContent !== next) styleEl.textContent = next;
+        syncApplyBtn();
+        syncImmersiveBtn();
+    }
+
+    /* 楼层号（#0）默认钉在头像下面。作者套了「无头像」美化后，头像消失，
+       这个 #0 会孤零零贴在最右边、还跟右下角的 1/1 计数撞在一起。
+       所以：头像被隐藏时，把 #0 搬进「名字」那一行、紧跟时间戳后面；
+       头像恢复时再搬回原处。只在检测到头像真的被 CSS 隐藏时才动手，
+       不会影响没套这份美化的聊天。 */
+    function arrangeMsgMeta() {
+        const list = document.querySelectorAll('#chat .mes');
+        list.forEach((mes) => {
+            const wrap = mes.querySelector('.mesAvatarWrapper');
+            const idEl = mes.querySelector('.mesIDDisplay');
+            const nameRow = mes.querySelector('.ch_name');
+            if (!wrap || !idEl || !nameRow) return;
+            const av = wrap.querySelector('.avatar');
+            const hidden = av ? getComputedStyle(av).display === 'none' : false;
+            if (hidden) {
+                if (idEl.parentElement !== nameRow) {
+                    idEl.classList.add('mfy-msgid-inline');
+                    const ts = nameRow.querySelector('.timestamp');
+                    if (ts) ts.insertAdjacentElement('afterend', idEl);
+                    else nameRow.appendChild(idEl);
+                } else if (!idEl.classList.contains('mfy-msgid-inline')) {
+                    idEl.classList.add('mfy-msgid-inline');
+                }
+            } else if (idEl.parentElement === nameRow) {
+                idEl.classList.remove('mfy-msgid-inline');
+                wrap.appendChild(idEl);
+            }
+        });
     }
 
     function syncSkin() {
@@ -468,49 +642,51 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
         obs.observe(chat, { childList: true, subtree: true });
     }
 
-    /* ---------- 主页面：在「API 连接 / 角色管理 / 扩展程序」下面再加三个快捷按钮 ---------- */
-    function ensureHomeMore() {
-        // 幂等保护：整页已经有一排就立刻退出，不再新建（否则每被调一次就多插一排）
-        if (document.getElementById('mufy-home-more')) return;
-        const box = document.getElementById('mufy-home-more-anchor');
-        let anchor = box;
-        if (!anchor) {
-            const rows = document.querySelectorAll('#chat .mes_text .custom-flex-container');
-            for (const el of rows) {
-                if (/API\s*连接|API Connections/.test(el.textContent)) { anchor = el; break; }
-            }
-            if (!anchor) return;
+    /* ---------- 主页面：第一排下面再来一排同款「图标＋文字」快捷按钮 ---------- */
+    // 酒馆欢迎页那一排的真实容器是 .flex-container（不是 custom-flex-container），
+    // 0.9.38 一直按错的类名找锚点，所以第二排从来没出现过。
+    function homeQuickRow() {
+        const rows = document.querySelectorAll('#chat .mes_text .flex-container');
+        for (const el of rows) {
+            if (el.id === 'mufy-home-more') continue;
+            if (el.querySelector('#mufy-home-more')) continue;
+            if (/API\s*连接|API Connections/i.test(el.textContent || '')) return el;
         }
+        return null;
+    }
+
+    const HOME_MORE_BTNS = [
+        ['ai-config-button', 'fa-solid fa-sliders', '对话补全预设'],
+        ['advanced-formatting-button', 'fa-solid fa-wand-magic-sparkles', '高级格式化设置'],
+        ['user-settings-button', 'fa-solid fa-user-gear', '用户设置'],
+    ];
+
+    function ensureHomeMore() {
+        if (document.getElementById('mufy-home-more')) return;
+        const anchor = homeQuickRow();
+        if (!anchor) return;
+        anchor.id = 'mufy-home-more-anchor';
         const row = document.createElement('div');
         row.id = 'mufy-home-more';
-        row.className = 'custom-flex-container mufy-home-more';
-        anchor.id = 'mufy-home-more-anchor';
-        row.innerHTML = [
-            ['presets', 'fa-solid fa-sliders', '对话/补全预设'],
-            ['af', 'fa-solid fa-wand-magic-sparkles', '高级格式化设置'],
-            ['user', 'fa-solid fa-user-gear', '用户设置'],
-        ].map(([k, ic, label]) => '<button class="menu_button menu_button_icon mf-hm-btn" data-hm="' + k + '">'
+        row.className = 'flex-container mufy-home-more';
+        row.innerHTML = HOME_MORE_BTNS.map(([id, ic, label]) =>
+            '<button class="menu_button menu_button_icon inline-flex interactable mf-hm-btn" data-mf-drawer="' + id + '" role="button" tabindex="0">'
             + '<i class="' + ic + '"></i><span>' + label + '</span></button>').join('');
         row.addEventListener('click', (e) => {
-            const b = e.target.closest('[data-hm]');
+            const b = e.target.closest('[data-mf-drawer]');
             if (!b) return;
             e.preventDefault();
             e.stopPropagation();
-            const k = b.dataset.hm;
-            if (k === 'presets') {
-                openDrawerById('ai-config-button', true);
+            openDrawerById(b.dataset.mfDrawer, true);
+            if (b.dataset.mfDrawer === 'ai-config-button') {
                 setTimeout(() => {
                     document.getElementById('respective-presets-block')?.scrollIntoView({ block: 'start' });
                 }, 350);
-            } else if (k === 'af') {
-                openDrawerById('advanced-formatting-button', true);
-            } else if (k === 'user') {
-                openDrawerById('user-settings-button', true);
             }
             syncBnav();
         });
-        // 插在「API 连接 / 角色管理 / 扩展程序」那一排的下面，成为独立的一排
-        if (anchor.parentElement) anchor.parentElement.insertBefore(row, anchor.nextSibling);
+        // 插在那一排的正下方：父节点是 .mes_text，插成独立的第二排
+        anchor.insertAdjacentElement('afterend', row);
     }
 
     /* ---------- 主页面：在「扩展程序」右边补一个同款「背景」快捷按钮 ---------- */
@@ -656,7 +832,8 @@ html[data-mfy-mode="raw"] .mfy-raw { padding-bottom: 96px !important; }
     // 立刻把皮肤注入的节点与 body 上的类摘干净，界面当场回到酒馆原版
     function stripOwnDom() {
         ['mufy-bnav', 'mufy-rail', 'mufy-profile', 'mufy-side-toggle', 'mufy-mtop', 'mufy-mobile-bar',
-            'mf-create-preview', 'mf-theater-block', 'mf-theater-wrap', 'mf-home-bg-btn', 'mufy-settings-block']
+            'mf-create-preview', 'mf-theater-block', 'mf-theater-wrap', 'mf-home-bg-btn', 'mufy-settings-block',
+            'mf-chat-bg', 'mf-cbg-sharpen-svg', 'mf-dim']
             .forEach((id) => document.getElementById(id)?.remove());
         document.querySelectorAll('.mf-fab, .mfy-ball, .mfy-btn-bar, .mfy-btns, .mf-cp-dock').forEach((n) => n.remove());
         try { MF_BODY_CLASSES.forEach((c) => document.body.classList.remove(c)); } catch { /* 忽略 */ }
@@ -1071,6 +1248,33 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         setDrawerOpen(d, true);
     }
 
+    // 右上角两个浮层（消息功能 / 聊天背景）搬出顶栏、钉到 body 上，做成真正的浮窗：
+    // 以前它们挂在 #mufy-mtop 里，打开只能把顶栏撑成两行，整条角色导航栏会往上飘一下
+    function ensureTopPanels() {
+        const bar = document.getElementById(MOBILE_ID);
+        ['mufy-msgpanel', 'mufy-bgpanel'].forEach((id) => {
+            const p = document.getElementById(id);
+            if (!p) return;
+            if (p.parentElement !== document.body) document.body.appendChild(p);
+            if (p.dataset.mfBound === '1') return;
+            p.dataset.mfBound = '1';
+            p.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const mm = e.target.closest('[data-mm]');
+                if (!mm) return;
+                toggleMsgPanel(false);
+                if (mm.dataset.mm === 'new') fireClick('#option_start_new_chat');
+                else if (mm.dataset.mm === 'files') fireClick('#option_select_chat');
+            });
+            p.addEventListener('input', (e) => {
+                const r = e.target.closest('[data-bgp]');
+                if (!r) return;
+                setChatBgPref(r.dataset.bgp, r.value);
+            });
+        });
+        if (bar) bar.classList.remove('mf-dd-open');
+    }
+
     function buildMobileBar() {
         let el = document.getElementById(MOBILE_ID);
         if (!el) {
@@ -1079,7 +1283,13 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             el.innerHTML = '<div class="mf-mt-back" title="角色列表">‹</div>'
                 + '<div class="mf-mt-id"><div class="mf-mt-ava"></div>'
                 + '<div class="mf-mt-txt"><div class="mf-mt-name"></div><div class="mf-mt-tags"></div></div></div>'
-                + '<div class="mf-mt-acts"><div class="mf-mt-btn" data-mt="panel" title="实时预览">M</div>'
+                + '<div class="mf-mt-acts"><div class="mf-mt-btn" data-mt="panel" title="实时预览">W</div>'
+                + '<div class="mf-mt-btn" data-mt="immersive" title="沉浸模式">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>'
+                + '</div>'
+                + '<div class="mf-mt-btn" data-mt="bg" title="聊天背景">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 3v1"></path><path d="M12 20v1"></path><path d="M3 12h1"></path><path d="M20 12h1"></path><path d="m18.364 5.636-.707.707"></path><path d="m6.343 17.657-.707.707"></path><path d="m5.636 5.636.707.707"></path><path d="m17.657 17.657.707.707"></path></svg>'
+                + '</div>'
                 + '<div class="mf-mt-btn" data-mt="msg" title="消息功能">'
                 + '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M13 8H7"></path><path d="M17 12H7"></path></svg>'
                 + '</div></div>'
@@ -1090,6 +1300,20 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 + '<div class="mf-mm-item" data-mm="files">'
                 + '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg>'
                 + '<span>管理聊天文件</span></div>'
+                + '</div>'
+                + '<div id="mufy-bgpanel">'
+                + '<div class="mf-bgp-row">'
+                + '<div class="mf-bgp-head"><span>清晰度</span><span data-bgp-val="clarity">0%</span></div>'
+                + '<input type="range" min="0" max="100" step="1" value="0" data-bgp="clarity" aria-label="清晰度">'
+                + '</div>'
+                + '<div class="mf-bgp-row">'
+                + '<div class="mf-bgp-head"><span>整屏亮度</span><span data-bgp-val="bright">100%</span></div>'
+                + '<input type="range" min="0" max="100" step="1" value="100" data-bgp="bright" aria-label="整屏亮度">'
+                + '</div>'
+                + '<div class="mf-bgp-row">'
+                + '<div class="mf-bgp-head"><span>背景亮度</span><span data-bgp-val="imgBright">100%</span></div>'
+                + '<input type="range" min="0" max="100" step="1" value="100" data-bgp="imgBright" aria-label="背景亮度">'
+                + '</div>'
                 + '</div>';
             el.addEventListener('click', (e) => {
                 // 阻止冒泡到 document：否则酒馆的全局点击会把刚打开的抽屉立刻关掉
@@ -1104,7 +1328,9 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 const act = e.target.closest('[data-mt]');
                 if (act) {
                     if (act.dataset.mt === 'panel') togglePanel();
-                    if (act.dataset.mt === 'msg') toggleMsgPanel();
+                    if (act.dataset.mt === 'msg') { toggleMsgPanel(); toggleBgPanel(false); }
+                    if (act.dataset.mt === 'bg') toggleBgPanel();
+                    if (act.dataset.mt === 'immersive') toggleImmersive();
                     return;
                 }
                 // 左上角返回：从聊天页回「消息列表」（不是角色卡详情）
@@ -1116,8 +1342,14 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                     openDrawerById('rightNavHolder');
                 }
             });
+            el.addEventListener('input', (e) => {
+                const r = e.target.closest('[data-bgp]');
+                if (!r) return;
+                setChatBgPref(r.dataset.bgp, r.value);
+            });
             document.body.appendChild(el);
         }
+        ensureTopPanels();
         if (el.dataset.mmBound !== '1') {
             el.dataset.mmBound = '1';
             document.addEventListener('pointerdown', (e) => {
@@ -1125,9 +1357,12 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 if (!t || typeof t.closest !== 'function') return;
                 if (t.closest('#mufy-msgpanel') || t.closest('[data-mt="msg"]')) return;
                 toggleMsgPanel(false);
+                if (t.closest('#mufy-bgpanel') || t.closest('[data-mt="bg"]')) return;
+                toggleBgPanel(false);
             }, true);
         }
         refreshMobileBar();
+        syncImmersiveBtn();
     }
 
     // 右上角「消息功能」下拉面板：开始新聊天 / 管理聊天文件
@@ -1136,6 +1371,15 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         if (!p) return;
         const on = force === undefined ? !p.classList.contains('on') : !!force;
         p.classList.toggle('on', on);
+        if (on) toggleBgPanel(false);
+        syncTopDrop();
+    }
+
+    // 浮层已经搬出顶栏，顶栏不再变高；这里只保证旧状态类不残留
+    function syncTopDrop() {
+        const bar = document.getElementById(MOBILE_ID);
+        if (bar) bar.classList.remove('mf-dd-open');
+        ensureTopPanels();
     }
 
     function refreshMobileBar() {
@@ -1636,9 +1880,179 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         }
     }
 
+    /* ---------- 聊天页：角色图铺成整屏背景，模糊 / 透明度可调 ---------- */
+    const CHATBG_KEY = 'mufy_chat_bg_v2';   // 清晰度 0 = 完全清晰 / 100 = 最强虚化；亮度 0 = 全黑 / 100 = 原图亮度
+    const CHATBG_OLD = 'mufy_chat_bg_v1';
+
+    function chatBgAll() {
+        try {
+            const raw = localStorage.getItem(CHATBG_KEY);
+            if (raw) return JSON.parse(raw) || {};
+            // 一次性把旧键迁过来：旧「模糊程度 blur」0=清晰，跟新「清晰度」同向；中间版「清晰度(100=清晰)」要取反
+            const old = JSON.parse(localStorage.getItem(CHATBG_OLD) || '{}') || {};
+            const out = {};
+            Object.keys(old).forEach((k) => {
+                const o = old[k] || {};
+                const c = { clarity: 0, bright: 100 };
+                if (o.blur !== undefined) c.clarity = Number(o.blur);
+                else if (o.clarity !== undefined) c.clarity = 100 - Number(o.clarity);
+                if (o.bright !== undefined) c.bright = Number(o.bright);
+                else if (o.opacity !== undefined) c.bright = Number(o.opacity);
+                out[k] = c;
+            });
+            try { localStorage.setItem(CHATBG_KEY, JSON.stringify(out)); } catch { /* 忽略 */ }
+            return out;
+        } catch { return {}; }
+    }
+    // 值按角色（avatar 文件名）存，__default 是没单独调过的角色用的基准
+    function chatBgCfg(key) {
+        const all = chatBgAll();
+        const cfg = Object.assign({ clarity: 0, bright: 100, imgBright: 100 }, all.__default || {}, (key && all[key]) || {});
+        cfg.clarity = Math.max(0, Math.min(100, isFinite(Number(cfg.clarity)) ? Number(cfg.clarity) : 0));
+        cfg.bright = Math.max(0, Math.min(100, isFinite(Number(cfg.bright)) ? Number(cfg.bright) : 100));
+        cfg.imgBright = Math.max(0, Math.min(100, isFinite(Number(cfg.imgBright)) ? Number(cfg.imgBright) : 100));
+        return cfg;
+    }
+    function chatBgSet(key, patch) {
+        const all = chatBgAll();
+        const k = key || '__default';
+        all[k] = Object.assign({}, all[k] || {}, patch);
+        try { localStorage.setItem(CHATBG_KEY, JSON.stringify(all)); } catch { /* 忽略 */ }
+    }
+    function activeAvatarFile() {
+        const c = ctx();
+        const ch = c && c.characters ? c.characters[c.characterId] : null;
+        return ch && ch.avatar ? ch.avatar : '';
+    }
+    function ensureChatBgLayer() {
+        let el = document.getElementById('mf-chat-bg');
+        if (el) return el;
+        el = document.createElement('div');
+        el.id = 'mf-chat-bg';
+        el.innerHTML = '<img class="mf-cbg-img" alt=""><div class="mf-cbg-scrim"></div>';
+        document.body.appendChild(el);
+        ensureChatVeil();
+        return el;
+    }
+    function ensureChatVeil() {
+        let v = document.getElementById('mf-dim');
+        if (!v) {
+            v = document.createElement('div');
+            v.id = 'mf-dim';
+            document.body.appendChild(v);
+        }
+        return v;
+    }
+    function ensureChatBgSharpen() {
+        if (document.getElementById('mf-cbg-sharpen-svg')) return;
+        try {
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(ns, 'svg');
+            svg.id = 'mf-cbg-sharpen-svg';
+            svg.setAttribute('width', '0');
+            svg.setAttribute('height', '0');
+            svg.style.cssText = 'position:absolute;left:-9999px;top:0;width:0;height:0;pointer-events:none';
+            svg.innerHTML = '<filter id="mf-cbg-sharpen" x="0" y="0" width="100%" height="100%">'
+                + '<feConvolveMatrix order="3" preserveAlpha="true" edgeMode="duplicate" divisor="1" '
+                + 'kernelMatrix="0 -0.6 0 -0.6 3.4 -0.6 0 -0.6 0"/></filter>';
+            document.body.appendChild(svg);
+        } catch { /* 忽略 */ }
+    }
+    // 亮度＝手机屏幕亮度：一层纯黑帘子盖住整屏（照片/消息/输入栏/底部导航一起变暗）
+    function ensureChatVeil() {
+        let v = document.getElementById('mf-dim');
+        if (!v) {
+            v = document.createElement('div');
+            v.id = 'mf-dim';
+            document.body.appendChild(v);
+        }
+        return v;
+    }
+    // 只在「真的在跟某个角色聊天」时铺背景：主页 / 消息列表 / 创建页都不铺
+    function chatPageOpen() {
+        if (document.querySelector('#chat .welcomePanel')) return false;
+        const b = document.body;
+        if (b.classList.contains('mufy-welcome')) return false;
+        if (b.classList.contains('mufy-page')) return false;
+        if (b.classList.contains('mufy-chats-open')) return false;
+        const cr = document.getElementById('rm_ch_create_block');
+        if (cr && cr.offsetParent !== null) return false;
+        return !!document.querySelector('#chat .mes');
+    }
+    function syncChatBg() {
+        const ava = activeAvatarFile();
+        const el = ensureChatBgLayer();
+        const img = el.querySelector('.mf-cbg-img');
+        // 高清：直接用原图 /characters/<file>，不用缩略图
+        const url = ava ? '/characters/' + encodeURIComponent(ava) : '';
+        if (url && img.getAttribute('data-src') !== url) {
+            img.setAttribute('data-src', url);
+            img.src = url;
+        }
+        const cfg = chatBgCfg(ava);
+        const on = !!url && document.body.classList.contains('mufy-mobile') && chatPageOpen();
+        el.classList.toggle('on', on);
+        document.body.classList.toggle('mufy-chatbg', on);
+        // 清晰度 0 = 完全清晰（blur 0、无遮罩），100 = 最强虚化；亮度 0 = 全黑，100 = 原图最高亮度
+        applyChatBgFilter(img, cfg.clarity, cfg.bright, cfg.imgBright);
+        const veil = ensureChatVeil();
+        const dimV = (100 - cfg.bright) / 100;
+        veil.style.opacity = on ? String(dimV) : '0';
+        veil.style.display = on && cfg.bright < 100 ? 'block' : 'none';
+        if (!on) document.documentElement.style.setProperty('--mf-dim', '0');
+        img.style.opacity = '1';
+        const panel = document.getElementById('mufy-bgpanel');
+        if (panel) {
+            panel.querySelectorAll('[data-bgp]').forEach((r) => { r.value = String(Math.round(Number(cfg[r.dataset.bgp]))); });
+            panel.querySelectorAll('[data-bgp-val]').forEach((s) => { s.textContent = Math.round(Number(cfg[s.dataset.bgpVal])) + '%'; });
+        }
+    }
+    function applyChatBgFilter(img, clarity, bright, imgBright) {
+        const cl = Math.max(0, Math.min(100, Number(clarity)));
+        const br = Math.max(0, Math.min(100, Number(bright)));
+        const ib = Math.max(0, Math.min(100, Number(imgBright === undefined ? 100 : imgBright)));
+        // 清晰度最大只到 15px：够看出"虚化"，又不至于糊成一团色块
+        const blurPx = cl / 100 * 15;
+        const parts = [];
+        if (blurPx > 0.05) parts.push('blur(' + blurPx.toFixed(2) + 'px)');
+        // 背景亮度：只压这张图，0 = 纯黑底，顶栏/正文/输入栏/底部导航都不受影响
+        if (ib < 99.5) parts.push('brightness(' + (ib / 100).toFixed(3) + ')');
+        img.style.filter = parts.length ? parts.join(' ') : 'none';
+        // 模糊时按比例放大，避免糊了以后四周露出发黑底边；清晰状态保持 1:1
+        img.style.transform = blurPx > 0.05 ? 'scale(' + (1 + blurPx * 0.008).toFixed(3) + ')' : 'scale(1)';
+        // 整屏亮度：0 = 整屏全黑，100 = 原图最高亮度，跟手机亮度一个意思
+        document.documentElement.style.setProperty('--mf-dim', String((100 - br) / 100));
+    }
+    function setChatBgPref(kind, val) {
+        chatBgSet(activeAvatarFile() || '__default', { [kind]: Number(val) });
+        // 拖动当下就生效，不等 1.2s 轮询，也不依赖角色 id 解析
+        const img = document.querySelector('#mf-chat-bg .mf-cbg-img');
+        const panel = document.getElementById('mufy-bgpanel');
+        if (img && panel) {
+            const rd = (name, dft) => {
+                const r = panel.querySelector('[data-bgp="' + name + '"]');
+                return r ? Number(r.value) : dft;
+            };
+            const cl = kind === 'clarity' ? Number(val) : rd('clarity', 0);
+            const br = kind === 'bright' ? Number(val) : rd('bright', 100);
+            const ib = kind === 'imgBright' ? Number(val) : rd('imgBright', 100);
+            applyChatBgFilter(img, cl, br, ib);
+        }
+        syncChatBg();
+    }
+    function toggleBgPanel(force) {
+        const p = document.getElementById('mufy-bgpanel');
+        if (!p) return;
+        const on = force === undefined ? !p.classList.contains('on') : !!force;
+        p.classList.toggle('on', on);
+        if (on) { syncChatBg(); toggleMsgPanel(false); }
+        syncTopDrop();
+    }
+
     function syncMobile() {
         const mobile = !!state.layout && isMobile();
         syncBackground();
+        syncChatBg();
         document.body.classList.toggle('mufy-mobile', mobile);
         if (mobile) {
             buildMobileBar();
@@ -1648,6 +2062,9 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         } else {
             document.getElementById(MOBILE_ID)?.remove();
             document.getElementById(NAV_ID)?.remove();
+            document.getElementById('mufy-msgpanel')?.remove();
+            document.getElementById('mufy-bgpanel')?.remove();
+            document.getElementById('mf-dim')?.remove();
             closeChatsPage();
             document.body.classList.remove('mufy-bnav-on', 'mufy-welcome', 'mufy-page', 'mufy-modal-open');
         }
@@ -1694,8 +2111,6 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
   <span class="mf-title">willbedark 实时预览</span>
   <span class="mf-status"></span>
   <div class="mf-actions">
-    <button class="mf-btn" data-act="mode" title="切换 对话 / 原始 HTML">对话</button>
-    <button class="mf-btn" data-act="theme" title="预览明暗">☾</button>
     <button class="mf-btn" data-act="css" title="自定义 CSS">CSS</button>
     <button class="mf-btn" data-act="refresh" title="重新渲染">⟳</button>
     <button class="mf-btn" data-act="close" title="收起">✕</button>
@@ -1711,6 +2126,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
   <label class="mf-chk"><input type="checkbox" data-flag="showExamples"> 示例对话</label>
   <label class="mf-chk"><input type="checkbox" data-flag="applyToChat"> 套到聊天界面</label>
   <label class="mf-chk"><input type="checkbox" data-flag="scopeCss"> 只作用于聊天区</label>
+  <button class="mf-btn mf-apply" data-act="apply" title="把这段 CSS 固化到当前聊天窗口">确认应用</button>
 </div>
 <div class="mf-resize" data-resize></div>`;
         document.body.appendChild(el);
@@ -1724,9 +2140,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
 
         const cssArea = el.querySelector('.mf-css');
         cssArea.value = state.userCss;
+        syncApplyBtn();
 
-        el.querySelector('[data-act="mode"]').textContent = state.mode === 'raw' ? 'HTML' : '对话';
-        el.querySelector('[data-act="theme"]').textContent = state.theme === 'light' ? '☀' : '☾';
 
         el.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-act]');
@@ -1740,6 +2155,21 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 state.theme = state.theme === 'dark' ? 'light' : 'dark';
                 btn.textContent = state.theme === 'light' ? '☀' : '☾';
                 save(); render();
+            } else if (act === 'apply') {
+                const k = chatKey();
+                const cur = (state.userCss || '').trim();
+                const applied = appliedOf(k);
+                if (!cur) {
+                    btn.textContent = '先写点 CSS';
+                    setTimeout(syncApplyBtn, 1200);
+                } else if (applied && applied.css.trim() === cur) {
+                    setAppliedOf(k, '', false);
+                    syncChatCss();
+                } else {
+                    setAppliedOf(k, state.userCss, state.scopeCss);
+                    syncChatCss();
+                }
+                save();
             } else if (act === 'css') {
                 const wrap = el.querySelector('.mf-css-wrap');
                 wrap.hidden = !wrap.hidden;
@@ -1765,7 +2195,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
                 if (flag === 'skin') syncSkin();
                 if (flag === 'layout') syncLayout();
                 if (flag === 'msgActions') syncMsgActions();
-                if (flag === 'applyToChat' || flag === 'scopeCss') syncChatCss();
+                if (flag === 'applyToChat' || flag === 'scopeCss') { syncChatCss(); syncApplyBtn(); }
                 syncSettingsUi();
                 schedule();
             });
@@ -1950,8 +2380,11 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
     }
 
     function closePanel() {
-        document.getElementById(PANEL_ID)?.classList.remove('mf-show');
+        const el = document.getElementById(PANEL_ID);
+        el?.classList.remove('mf-show');
         document.getElementById(FAB_ID)?.classList.remove('mf-fab-on');
+        // 收起预览就把它里面的音乐一起关掉
+        unloadFrame(el && el.querySelector('.mf-frame'));
         state.open = false; save();
     }
 
@@ -2499,6 +2932,16 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
 
     function ensureCreatePreview() {
         const old = document.getElementById('mf-create-preview');
+        // 已经不在创建/编辑页了：预览连同它里面的音乐一起卸掉，
+        // 否则回到列表 / 切到聊天或别的导航，后台还在放那首歌
+        if (!editorPageOpen()) {
+            if (old) {
+                unloadFrame(old.querySelector('iframe'));
+                old.remove();
+                inlineSig = '';
+            }
+            return;
+        }
         // 开场白的真实容器是 #firstMessageWrapper：预览直接挂成它的最后一个子节点，
         // 这样不管表单怎么重排，它永远在开场白输入框正下方
         const host = document.getElementById('firstMessageWrapper')
@@ -2784,7 +3227,7 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             if (!t) return;
             const sig = `${src.length}|${src.slice(0, 60)}`;
             if (el.dataset.mfHtml === sig) return;
-            t.innerHTML = src;
+            t.innerHTML = breakify(src);
             rerunScripts(t);
             el.dataset.mfHtml = sig;
             el.classList.add('mf-html-mes');
@@ -3010,6 +3453,14 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         syncChatCss();
         setTimeout(ensureHomeMore, 400);
         setTimeout(ensureHomeBackgroundBtn, 500);
+        // 欢迎页那排按钮是异步渲染出来的，400ms 时可能还没有锚点。
+        // 前 15 秒用 300ms 快轮询补上（两个函数都有 id 守卫，插过就直接返回），之后交给 2.5s 那轮。
+        let mfFastTries = 0;
+        const mfFastTimer = setInterval(() => {
+            mfFastTries++;
+            if (state.layout) { ensureHomeMore(); ensureHomeBackgroundBtn(); }
+            if (mfFastTries > 50) clearInterval(mfFastTimer);
+        }, 300);
         // 世界书抽屉：酒馆会按「锁定打开」的旧状态自动摊开，进站后盯着收回
         bindWiTouchGuard();
         closeWorldInfoOnBoot();
@@ -3032,6 +3483,9 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
             ensureHomeMore();
             ensureHomeBackgroundBtn();
             syncBackground();
+            syncChatBg();
+            syncChatCss(); // 兜底：进站就落在聊天里时，确保这份聊天的美化被挂上
+            arrangeMsgMeta(); // 楼层号跟着时间走（无头像美化时）
             ensureGridAvatars();
             if (document.body.classList.contains('mufy-mobile')) syncBnav();
         }, 2500);
@@ -3064,6 +3518,8 @@ ${tags.length ? `<div class="mf-pf-tags">${tags.map(t => `<span>${esc(t)}</span>
         setInterval(syncModalState, 400);
         // 生成中：停止键顶上发送键的位置
         setInterval(syncStopOverlay, 250);
+        // 聊天页背景：换角色 / 进出聊天页要立刻跟上
+        setInterval(syncChatBg, 1200);
         // 聊天消息里的 HTML 要真的渲染出来，而不是显示成源码
         paintChatHtml();
         setInterval(paintChatHtml, 600);

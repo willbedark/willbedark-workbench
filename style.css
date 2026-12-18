@@ -78,6 +78,17 @@
     font-size: 11px; color: #9a9aae; cursor: pointer; margin: 0;
 }
 #mufy-preview-panel .mf-chk input { margin: 0; }
+/* 「确认应用」：贴在本排最右，点一下把 CSS 固化到当前聊天窗口 */
+#mufy-preview-panel .mf-apply {
+    height: 22px; padding: 0 9px; margin-left: auto;
+    font-size: 11px; border-radius: 6px; flex: 0 0 auto;
+    color: #d7d7ff; border-color: rgba(124, 92, 255, .45);
+    background: rgba(124, 92, 255, .16);
+}
+#mufy-preview-panel .mf-apply:hover { background: rgba(124, 92, 255, .3); color: #fff; }
+#mufy-preview-panel .mf-apply.mf-applied {
+    color: #101018; background: #8ce0a8; border-color: #8ce0a8; font-weight: 600;
+}
 /* 右下角最角落的缩放手柄：按住可以同时改宽和高 */
 #mufy-preview-panel .mf-resize {
     position: absolute; right: 0; bottom: 0;
@@ -1302,18 +1313,6 @@ body.mufy-mobile.mufy-bnav-on .welcomePanel .welcomeRecent .hideRecentChats {
 
 .mufy-home-more .mf-hm-btn {
     flex: 0 0 auto;
-    font-size: 12px;
-    padding: 5px 10px !important;
-    border-radius: 999px;
-    color: #cfcfe0;
-    background: rgba(255, 255, 255, .06);
-    border: 1px solid rgba(255, 255, 255, .12);
-}
-
-.mufy-home-more .mf-hm-btn:hover {
-    color: #fff;
-    background: rgba(124, 92, 255, .24);
-    border-color: rgba(124, 92, 255, .45);
 }
 
 
@@ -1391,6 +1390,24 @@ body.mufy-skin #chat .mes[is_user="true"] .ch_name {
     flex-direction: row-reverse;
 }
 
+/* 只有角色发言带头像：玩家消息不显示头像，整条贴右 */
+body.mufy-skin #chat .mes[is_user="true"] .mesAvatarWrapper {
+    display: none !important;
+}
+
+body.mufy-skin #chat .mes[is_user="true"] .mes_block {
+    align-items: flex-end;
+    text-align: right;
+}
+
+body.mufy-skin #chat .mes[is_user="true"] .mes_text {
+    text-align: right;
+}
+
+body.mufy-skin #chat .mes[is_user="true"] .ch_name {
+    justify-content: flex-end;
+}
+
 /* 4) 消息列表：每条等高、圆角 -2px、上下间距加大 */
 #mufy-chats .mf-chats-list { gap: 14px; }
 
@@ -1406,9 +1423,9 @@ body.mufy-skin #chat .mes[is_user="true"] .ch_name {
 body.mufy-mobile #mufy-mtop { overflow: visible !important; }
 
 body.mufy-mobile #mufy-msgpanel {
-    position: absolute;
+    position: fixed;
     right: 10px;
-    top: 48px;
+    top: 58px;
     display: none;
     flex-direction: column;
     gap: 2px;
@@ -1959,10 +1976,11 @@ body.mufy-mobile #mf-right-col.mf-col-icons .form_create_bottom_buttons_block {
     margin: 0 0 14px;
 }
 
-/* 4. 聊天正文：全都不加粗、字号小一号到两号、文字区更宽更贴右边 */
-body.mufy-skin #chat .mes_text,
-body.mufy-skin #chat .mes_text * {
-    font-weight: 400 !important;
+/* 4. 聊天正文：默认正文字重 400、字号小一号到两号、文字区更宽更贴右边
+   注意：不能再写 .mes_text * —— 那会把 markdown 的 **加粗** 也压平；
+   只给正文根节点设 400，里面的 <strong>/<b> 由浏览器默认加粗接管 */
+body.mufy-skin #chat .mes_text {
+    font-weight: 400;
 }
 body.mufy-skin #chat .mes_text {
     font-size: 13px;
@@ -2047,35 +2065,7 @@ body.mufy-skin #send_textarea:focus {
     gap: 8px !important;
 }
 #mufy-home-more-anchor > * { margin: 0 !important; }
-#mufy-home-more {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    margin-top: 8px;
-}
-#mufy-home-more .mf-hm-btn {
-    background: #101018 !important;
-    border: 1px solid rgba(255, 255, 255, .10) !important;
-    color: #eaeaf3 !important;
-    border-radius: 10px;
-    padding: 6px 12px !important;
-    font-size: 12px !important;
-    line-height: 1.2 !important;
-    height: auto !important;
-    opacity: 1;
-}
-#mufy-home-more .mf-hm-btn:hover {
-    border-color: rgba(124, 92, 255, .55) !important;
-    color: #fff !important;
-}
-#mufy-home-more .mf-hm-btn i {
-    font-size: 12px;
-    opacity: .85;
-    margin-right: 4px;
-}
+/* v0.9.39：下排按钮交给 #mufy-home-more 里那段统一处理（与第一排同款外观） */
 
 /* 2) 「背景」抽屉：标题左边的返回键 */
 .mf-bg-back {
@@ -2959,4 +2949,350 @@ body.mufy-mobile #send_textarea {
 .mf-factory-reset:hover {
     background: rgba(255, 96, 96, .14) !important;
     border-color: rgba(255, 96, 96, .7) !important;
+}
+
+/* ===================== v0.9.39 ===================== */
+
+/* 1) 主页面第二排：不再另做外观，直接沿用酒馆原生 .menu_button（与第一排同款） */
+#mufy-home-more {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+    margin-top: 8px !important;
+}
+#mufy-home-more > * {
+    margin: 0 !important;
+}
+
+/* 2) 聊天页：角色图铺满整屏（顶栏、输入栏都在它上面） */
+#mf-chat-bg {
+    position: fixed;
+    /* 酒馆的 html 带 transform，百分比高度会算成 0，这里必须写死视口高度 */
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    z-index: -1;
+    display: none;
+    overflow: hidden;
+    pointer-events: none;
+    background: #0f0f14;
+}
+body.mufy-mobile #mf-chat-bg.on {
+    display: block;
+}
+/* 不再压固定遮罩：亮度交给滑杆控制，100% 就是原图亮度 */
+body.mufy-chatbg #chat .mes_text {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .85), 0 0 2px rgba(0, 0, 0, .7);
+}
+
+#mf-chat-bg .mf-cbg-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    /* 缩放交给 JS：清晰状态 scale(1) 不做放大，模糊时才轻微放大防止边缘露底 */
+    transform: scale(1);
+    transform-origin: center center;
+    will-change: filter, opacity;
+}
+
+/* 关掉酒馆自带的 #chat 毛玻璃：它的 blur(--SmartThemeBlurStrength)=8px 会一直糊在背景图上，
+   导致我们自己的「清晰度」永远有一层固定的纱，0% 也看不清原图 */
+body.mufy-chatbg #chat,
+body.mufy-chatbg #sheld {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
+/* 照片与文字之间的一层压暗：顶部（顶栏下）和底部（输入栏上）更重，中间留出人物 */
+#mf-chat-bg .mf-cbg-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(180deg,
+            rgba(7, 7, 10, .62) 0%,
+            rgba(7, 7, 10, .22) 9%,
+            rgba(7, 7, 10, .08) 26%,
+            rgba(7, 7, 10, .10) 58%,
+            rgba(7, 7, 10, .42) 82%,
+            rgba(7, 7, 10, .72) 100%);
+}
+
+/* 右上角两个浮层：钉在顶栏下面，做成真正的浮窗，顶栏高度不变、导航栏不会往上飘 */
+#mufy-msgpanel,
+#mufy-bgpanel {
+    position: fixed;
+    top: 60px;
+    right: 10px;
+    width: 200px;
+    z-index: 2147481700;
+    display: none;
+    flex-direction: column;
+    border-radius: 10px;
+    background: #28282f;
+    border: 1px solid rgba(255, 255, 255, .10);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+}
+#mufy-msgpanel { padding: 6px 0; }
+#mufy-bgpanel { padding: 12px; gap: 12px; }
+#mufy-msgpanel.on,
+#mufy-bgpanel.on { display: flex !important; }
+
+/* 万一旧状态类残留，顶栏也不许变高 */
+body.mufy-mobile #mufy-mtop.mf-dd-open {
+    height: 54px !important;
+    padding-bottom: 0 !important;
+    flex-wrap: nowrap !important;
+}
+
+/* 亮度＝手机屏幕亮度：整屏黑帘，盖住照片、消息、输入栏、底部导航 */
+#mf-dim {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    z-index: 2147481500;
+    background: #000;
+    opacity: 0;
+    display: none;
+    pointer-events: none;
+}
+
+/* 顶栏和滑杆面板留在黑帘之上，保证亮度拉到 0 也能把滑杆拖回来；顶栏自身用同样的黑度压暗 */
+body.mufy-mobile #mufy-mtop {
+    z-index: 2147481600 !important;
+    background-image: linear-gradient(rgba(0, 0, 0, var(--mf-dim, 0)), rgba(0, 0, 0, var(--mf-dim, 0))) !important;
+}
+
+body.mufy-mobile #mufy-bgpanel {
+    z-index: 2147481700 !important;
+}
+
+/* 3) 顶栏「聊天背景」浮层：两行滑杆（清晰度 / 亮度） */
+#mufy-bgpanel {
+    position: fixed;
+    right: 10px;
+    top: 58px;
+    z-index: 5000;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    width: 200px;
+    padding: 12px;
+    border-radius: 10px;
+    background: #28282f;
+    border: 1px solid rgba(255, 255, 255, .10);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+}
+#mufy-bgpanel.on {
+    display: flex;
+}
+#mufy-bgpanel .mf-bgp-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+#mufy-bgpanel .mf-bgp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    line-height: 1.2;
+}
+#mufy-bgpanel .mf-bgp-head > span:first-child {
+    color: #d9d9e4;
+}
+#mufy-bgpanel .mf-bgp-head > span:last-child {
+    color: #8d8d9d;
+}
+#mufy-bgpanel input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    margin: 0;
+    border-radius: 999px;
+    background: rgba(124, 92, 255, .35);
+    outline: none;
+    cursor: pointer;
+}
+#mufy-bgpanel input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    border: 1px solid rgba(124, 92, 255, .55);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+}
+#mufy-bgpanel input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    border: 1px solid rgba(124, 92, 255, .55);
+}
+
+/* 顶栏展开：两个下挂浮层改成顶栏里的第二行（离开顶栏就会被合成层裁掉） */
+body.mufy-mobile #mufy-mtop.mf-dd-open {
+    height: auto !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    padding-bottom: 10px !important;
+}
+body.mufy-mobile #mufy-mtop.mf-dd-open .mf-mt-acts {
+    margin-left: auto;
+}
+body.mufy-mobile #mufy-mtop #mufy-msgpanel.on,
+body.mufy-mobile #mufy-mtop #mufy-bgpanel.on {
+    position: static !important;
+    top: auto !important;
+    right: auto !important;
+    left: auto !important;
+    order: 9;
+    flex: 1 0 100%;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 8px 0 0 !important;
+}
+body.mufy-mobile #mufy-mtop #mufy-bgpanel.on {
+    gap: 12px !important;
+    padding: 12px !important;
+    border-radius: 10px;
+    box-shadow: none;
+}
+body.mufy-mobile #mufy-mtop #mufy-msgpanel.on {
+    padding: 6px 0 !important;
+    border-radius: 10px;
+    box-shadow: none;
+}
+
+/* 角色背景铺着的时候，把酒馆自带背景层（可能带 ST 的模糊）彻底藏掉，避免看到重影/糊底 */
+body.mufy-chatbg #bg1,
+body.mufy-chatbg #bg_custom,
+body.mufy-chatbg .bg_custom,
+body.mufy-chatbg #background_image {
+    display: none !important;
+}
+/* 清晰度滑杆下的说明：0% 是原图完整清晰，100% 是最强虚化 */
+#mufy-bgpanel .mf-bgp-tip {
+    display: block;
+    margin-top: -2px;
+    font-size: 10px;
+    line-height: 1.3;
+    color: rgba(255, 255, 255, .45);
+    letter-spacing: .2px;
+}
+
+/* =========================================================
+   swipe-rail 0.9.49：左右切换（swipe）缩到 2/3、挪到气泡正下方独立一排；
+   右箭头的包裹层（含 1/1 计数）一起下移，不许再占着右上角压楼层号
+   ========================================================= */
+body.mufy-skin #chat .mes { position: relative !important; }
+
+body.mufy-skin #chat .mes .swipe_left,
+body.mufy-skin #chat .mes .swipe_right {
+    width: 17px !important;
+    height: 17px !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 13px !important;
+    line-height: 1 !important;
+    border-radius: 50% !important;
+    background: rgba(18, 18, 26, .72) !important;
+    border: 1px solid rgba(255, 255, 255, .09) !important;
+    color: rgba(255, 255, 255, .66) !important;
+    opacity: 1 !important;
+    box-sizing: border-box !important;
+}
+
+/* 左箭头：相对整条消息，落在下方那一排的左边 */
+body.mufy-skin #chat .mes .swipe_left {
+    position: absolute !important;
+    top: auto !important;
+    bottom: -25px !important;
+    right: auto !important;
+    left: calc(50% - 20px) !important;
+    z-index: 24 !important;
+}
+
+/* 右箭头的包裹层：整块挪到下方那一排，右箭头 + 1/1 计数并排 */
+body.mufy-skin #chat .mes .swipeRightBlock {
+    position: absolute !important;
+    top: auto !important;
+    bottom: -25px !important;
+    right: auto !important;
+    left: calc(50% + 3px) !important;
+    width: auto !important;
+    height: 17px !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 4px;
+    overflow: visible !important;
+    z-index: 24 !important;
+}
+
+/* 右箭头在包裹层里走正常流，不再自己绝对定位 */
+body.mufy-skin #chat .mes .swipeRightBlock .swipe_right {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    flex: 0 0 auto !important;
+}
+
+body.mufy-skin #chat .mes .swipeRightBlock .swipes-counter {
+    font-size: 10px !important;
+    line-height: 1 !important;
+    color: rgba(255, 255, 255, .5) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    white-space: nowrap !important;
+}
+
+/* 给这一排留位置，别压到下一条消息 */
+body.mufy-skin #chat .mes { margin-bottom: 34px !important; }
+
+/* 楼层号被搬进「名字」行后：紧跟在时间戳后面，小小的灰字 */
+body.mufy-skin #chat .ch_name .mfy-msgid-inline {
+    margin: 0 0 0 6px !important;
+    padding: 0 !important;
+    float: none !important;
+    position: static !important;
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    color: rgba(255, 255, 255, .42) !important;
+    opacity: 1 !important;
+}
+
+/* 只有一条可选消息时酒馆会把箭头隐掉，保持隐藏 */
+body.mufy-skin #chat .mes .swipe_left[style*="display: none"] { display: none !important; }
+
+/* immersive-btn 0.9.50：顶栏「沉浸模式」按钮的激活态 */
+body.mufy-mobile #mufy-mtop .mf-mt-btn[data-mt="immersive"].on {
+    color: #cbbcff;
+    border-color: rgba(124, 92, 255, .5);
+    background: rgba(124, 92, 255, .22);
 }
